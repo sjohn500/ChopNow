@@ -5,11 +5,14 @@ import {
   Lock,
   MapPin,
   MessageSquarePlus,
+  RefreshCw,
+  Send,
   ShoppingBag,
   Store,
   Trash2,
   Truck,
   Upload,
+  X,
   XCircle,
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -161,6 +164,22 @@ export function PostFoodScreen({
   const [customRequests, setCustomRequests] = useState<CustomFoodRequest[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
+  const [refreshingRequests, setRefreshingRequests] = useState(false);
+  const [previewRequestPhoto, setPreviewRequestPhoto] = useState<string | null>(
+    null
+  );
+
+  const refreshRequestsOnly = useCallback(async () => {
+    setRefreshingRequests(true);
+    try {
+      const reqList = await fetchCustomRequests();
+      setCustomRequests(reqList);
+    } catch {
+      // Leave existing list if offline temporarily
+    } finally {
+      setRefreshingRequests(false);
+    }
+  }, []);
 
   const loadSellerStudio = useCallback(async () => {
     setLoadingDashboard(true);
@@ -210,6 +229,13 @@ export function PostFoodScreen({
   useEffect(() => {
     loadSellerStudio();
   }, [loadSellerStudio]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      refreshRequestsOnly();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [refreshRequestsOnly]);
 
   async function handleCreateKitchen(e: FormEvent) {
     e.preventDefault();
@@ -375,18 +401,24 @@ export function PostFoodScreen({
 
   async function handleRespondCustomRequest(
     requestId: string,
-    status: 'accepted' | 'declined'
+    status?: 'accepted' | 'declined',
+    fallbackNote?: string
   ) {
     if (busyRequestId) return;
     setBusyRequestId(requestId);
     try {
+      const draftNote = (replyDrafts[requestId] ?? fallbackNote ?? '').trim();
       const updated = await updateCustomRequest(requestId, {
         status,
-        sellerNote: replyDrafts[requestId] ?? '',
+        sellerNote: draftNote,
       });
       setCustomRequests((prev) =>
         prev.map((r) => (r.id === updated.id ? updated : r))
       );
+      setReplyDrafts((prev) => ({
+        ...prev,
+        [requestId]: '',
+      }));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not update request.'
@@ -993,51 +1025,79 @@ export function PostFoodScreen({
                 )}
               </div>
 
-              {/* Custom dish requests sent directly to this seller */}
+              {/* Custom dish requests / buyer food pictures sent directly to this seller */}
               <div className="space-y-3 pt-2">
-                <div>
-                  <h2 className="font-heading flex items-center gap-2 text-lg font-bold text-text-primary">
-                    <MessageSquarePlus className="h-5 w-5 text-primary" />
-                    Special Dish Requests ({customRequests.length})
-                  </h2>
-                  <p className="text-xs text-text-secondary">
-                    Buyers can send you a picture of a meal they want cooked.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-heading flex items-center gap-2 text-lg font-bold text-text-primary">
+                      <MessageSquarePlus className="h-5 w-5 text-primary" />
+                      Buyer Food Pictures &amp; Messages ({customRequests.length})
+                    </h2>
+                    <p className="text-xs text-text-secondary">
+                      Buyers can tap your kitchen name and send a picture of a
+                      meal they want. Reply right here to answer them in-app.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="soft"
+                    size="sm"
+                    onClick={refreshRequestsOnly}
+                    disabled={refreshingRequests}
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${
+                        refreshingRequests ? 'animate-spin' : ''
+                      }`}
+                    />
+                    Refresh
+                  </Button>
                 </div>
 
                 {customRequests.length === 0 ? (
                   <Card padding="md">
                     <p className="text-sm text-text-secondary">
-                      No custom dish requests yet. When a buyer asks your
-                      kitchen for a special plate, it will appear here.
+                      No buyer pictures or special messages yet. When a buyer
+                      clicks your kitchen and sends a food picture, it will
+                      appear here.
                     </p>
                   </Card>
                 ) : (
                   <div className="space-y-3">
                     {customRequests.map((req) => {
                       const isBusy = busyRequestId === req.id;
+                      const draftValue = replyDrafts[req.id] ?? '';
                       return (
                         <Card key={req.id} padding="md" className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex min-w-0 gap-3">
                               {req.photo_url && (
-                                <div className="h-18 w-18 shrink-0 overflow-hidden rounded-[12px] bg-primary-soft">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewRequestPhoto(req.photo_url ?? null)
+                                  }
+                                  className="h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-[12px] bg-primary-soft ring-1 ring-border-soft transition-transform hover:scale-[1.02]"
+                                  aria-label={`View full food picture from ${req.buyer_name}`}
+                                >
                                   <PlateImage
                                     src={req.photo_url}
                                     alt={req.dish_title}
                                     className="h-full w-full"
                                   />
-                                </div>
+                                </button>
                               )}
                               <div className="min-w-0">
                                 <p className="font-heading text-sm font-bold text-text-primary">
-                                  {req.dish_title}
+                                  {req.buyer_name}
+                                  {req.buyer_phone ? (
+                                    <span className="font-normal text-text-secondary">
+                                      {' '}
+                                      · {req.buyer_phone}
+                                    </span>
+                                  ) : null}
                                 </p>
-                                <p className="mt-0.5 text-xs font-semibold text-primary">
-                                  From: {req.buyer_name}
-                                  {req.buyer_phone ? ` · ${req.buyer_phone}` : ''}
-                                </p>
-                                <p className="mt-1 text-xs text-text-secondary">
+                                <p className="mt-1 text-xs font-medium text-text-primary">
                                   {req.description}
                                 </p>
                                 <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-text-secondary">
@@ -1062,65 +1122,82 @@ export function PostFoodScreen({
                                     : 'pending'
                               }
                             >
-                              {req.status}
+                              {req.status === 'accepted'
+                                ? 'Replied / Accepted'
+                                : req.status === 'declined'
+                                  ? 'Declined'
+                                  : 'New'}
                             </Badge>
                           </div>
 
-                          {req.status === 'pending' ? (
-                            <div className="space-y-2 border-t border-border-soft pt-3">
-                              <Input
+                          {req.seller_note && (
+                            <div className="rounded-[12px] bg-primary-soft/65 px-3 py-2 text-xs text-text-primary">
+                              <span className="font-bold">Your reply: </span>
+                              {req.seller_note}
+                            </div>
+                          )}
+
+                          <div className="space-y-2 border-t border-border-soft pt-3">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                              <input
                                 id={`reply-${req.id}`}
-                                label="Reply Note / Price Quote (Optional)"
                                 type="text"
-                                value={replyDrafts[req.id] ?? ''}
+                                value={draftValue}
                                 onChange={(e) =>
                                   setReplyDrafts((prev) => ({
                                     ...prev,
                                     [req.id]: e.target.value,
                                   }))
                                 }
-                                placeholder="e.g. Yes, I can cook this in 40 mins for ₦5,000"
+                                placeholder={
+                                  req.seller_note
+                                    ? 'Send another reply or price update...'
+                                    : `Reply to ${req.buyer_name} (e.g. Yes, ₦4,500 ready in 35 mins)...`
+                                }
+                                className="min-h-[42px] flex-1 rounded-full border border-border-soft bg-bg px-4 text-xs text-text-primary outline-none transition-colors placeholder:text-text-secondary focus:border-primary"
                               />
-                              <div className="flex flex-wrap gap-2">
+                              <div className="flex shrink-0 flex-wrap gap-2">
                                 <Button
                                   type="button"
                                   size="sm"
-                                  disabled={isBusy}
+                                  disabled={
+                                    isBusy ||
+                                    (!draftValue.trim() &&
+                                      req.status !== 'pending')
+                                  }
                                   onClick={() =>
                                     handleRespondCustomRequest(
                                       req.id,
-                                      'accepted'
+                                      'accepted',
+                                      req.seller_note
                                     )
                                   }
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Accept Request
+                                  <Send className="h-3.5 w-3.5" />
+                                  {req.status === 'pending'
+                                    ? 'Send Reply'
+                                    : 'Update Reply'}
                                 </Button>
-                                <Button
-                                  type="button"
-                                  variant="soft"
-                                  size="sm"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    handleRespondCustomRequest(
-                                      req.id,
-                                      'declined'
-                                    )
-                                  }
-                                >
-                                  <XCircle className="h-3.5 w-3.5 text-error" />
-                                  Decline
-                                </Button>
+                                {req.status === 'pending' && (
+                                  <Button
+                                    type="button"
+                                    variant="soft"
+                                    size="sm"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleRespondCustomRequest(
+                                        req.id,
+                                        'declined'
+                                      )
+                                    }
+                                  >
+                                    <XCircle className="h-3.5 w-3.5 text-error" />
+                                    Decline
+                                  </Button>
+                                )}
                               </div>
                             </div>
-                          ) : (
-                            req.seller_note && (
-                              <div className="rounded-[12px] bg-primary-soft/65 px-3 py-2 text-xs text-text-primary">
-                                <span className="font-bold">Your reply: </span>
-                                {req.seller_note}
-                              </div>
-                            )
-                          )}
+                          </div>
                         </Card>
                       );
                     })}
@@ -1131,6 +1208,32 @@ export function PostFoodScreen({
           )}
         </div>
       </div>
+
+      {previewRequestPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-text-primary/80 p-4 backdrop-blur-xs"
+          onClick={() => setPreviewRequestPhoto(null)}
+        >
+          <div
+            className="relative max-h-[88vh] max-w-xl overflow-hidden rounded-[20px] bg-surface p-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Close food picture preview"
+              onClick={() => setPreviewRequestPhoto(null)}
+              className="absolute top-3 right-3 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-text-primary/80 text-bg hover:bg-text-primary"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <PlateImage
+              src={previewRequestPhoto}
+              alt="Buyer food request picture"
+              className="max-h-[82vh] w-full rounded-[14px] object-contain"
+            />
+          </div>
+        </div>
+      )}
 
       <MobileBottomNav
         activeNav="post"

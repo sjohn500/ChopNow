@@ -232,8 +232,12 @@ export default function App() {
 
   function handleNavigateScreen(screen: ScreenId) {
     if (screen === 'post' && user.role !== 'seller') {
+      setInitialRequestSellerId(undefined);
       setActiveScreen('request');
       return;
+    }
+    if (screen === 'request') {
+      setInitialRequestSellerId(undefined);
     }
     setActiveScreen(screen);
   }
@@ -607,10 +611,12 @@ export default function App() {
       restaurants={restaurants}
       location={location}
       initialSellerId={initialRequestSellerId}
+      onClearInitialSeller={() => setInitialRequestSellerId(undefined)}
+      onOpenSellerMenu={(restaurant) => handleSelectRestaurant(restaurant)}
       onNavigateScreen={handleNavigateScreen}
       activeOrderCount={activeOrderCount}
       onRequestSent={(kitchenName) =>
-        setToast(`Request sent directly to ${kitchenName}!`)
+        setToast(`Sent to ${kitchenName}! Check back here for their reply.`)
       }
     />
   );

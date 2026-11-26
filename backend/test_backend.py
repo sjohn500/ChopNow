@@ -431,6 +431,29 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(updated_res["request"]["status"], "accepted")
         self.assertIn("35 mins", updated_res["request"]["seller_note"])
 
+        # Buyer sends ONLY a food picture (no title, no description, no budget, no address)
+        status, pic_only_res = routes.handle_create_custom_request(
+            buyer_headers,
+            {
+                "seller_id": seller_id,
+                "photo": "/assets/aistudio/pexels-saizstudio-17952748_67761b9b.jpg",
+            },
+        )
+        self.assertEqual(status, 201)
+        pic_req = pic_only_res["request"]
+        self.assertEqual(pic_req["dish_title"], "Food Picture Request")
+        self.assertIn("Makurdi, Benue", pic_req["delivery_address"])
+
+        # Seller sends a quick reply note without explicit status
+        status, reply_res = routes.handle_update_custom_request(
+            seller_headers,
+            pic_req["id"],
+            {"seller_note": "Yes! I can cook this plate for ₦4,000."},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(reply_res["request"]["status"], "accepted")
+        self.assertIn("₦4,000", reply_res["request"]["seller_note"])
+
     def test_error_location_helper(self) -> None:
         try:
             json.loads("{bad json")

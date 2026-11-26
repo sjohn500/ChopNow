@@ -9,8 +9,8 @@ export async function fetchCustomRequests(): Promise<CustomFoodRequest[]> {
 
 export async function createCustomRequest(input: {
   sellerId: string;
-  dishTitle: string;
-  description: string;
+  dishTitle?: string;
+  description?: string;
   photo?: string;
   budgetNaira?: number | null;
   deliveryAddress?: string;
@@ -19,8 +19,12 @@ export async function createCustomRequest(input: {
     method: 'POST',
     body: JSON.stringify({
       seller_id: input.sellerId,
-      dish_title: input.dishTitle.trim(),
-      description: input.description.trim(),
+      ...(input.dishTitle?.trim()
+        ? { dish_title: input.dishTitle.trim() }
+        : {}),
+      ...(input.description?.trim()
+        ? { description: input.description.trim() }
+        : {}),
       ...(input.photo ? { photo: input.photo } : {}),
       ...(input.budgetNaira !== undefined && input.budgetNaira !== null
         ? { budget_naira: input.budgetNaira }
@@ -35,14 +39,14 @@ export async function createCustomRequest(input: {
 
 export async function updateCustomRequest(
   requestId: string,
-  input: { status: 'accepted' | 'declined'; sellerNote?: string }
+  input: { status?: 'accepted' | 'declined'; sellerNote?: string }
 ): Promise<CustomFoodRequest> {
   const res = await apiRequest<{ request: CustomFoodRequest }>(
     `/api/requests/${encodeURIComponent(requestId)}`,
     {
       method: 'PATCH',
       body: JSON.stringify({
-        status: input.status,
+        ...(input.status ? { status: input.status } : {}),
         seller_note: input.sellerNote?.trim() ?? '',
       }),
     }

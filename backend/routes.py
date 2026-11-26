@@ -1473,20 +1473,35 @@ def handle_create_custom_request(
     uid = user["id"]
 
     seller_id = str(body.get("seller_id") or "").strip()
-    dish_title = str(body.get("dish_title") or "").strip()
-    description = str(body.get("description") or "").strip()
+    dish_title = str(body.get("dish_title") or "").strip()[:100]
+    description = str(body.get("description") or "").strip()[:800]
     raw_photo = str(body.get("photo") or "").strip()
-    delivery_address = str(body.get("delivery_address") or "").strip()
+    delivery_address = str(body.get("delivery_address") or "").strip()[:240]
     raw_budget = body.get("budget_naira")
 
     if not seller_id:
         raise BadRequestError("Choose the particular seller you want to ask.")
     if seller_id == uid:
         raise BadRequestError("You cannot send a custom food request to your own kitchen.")
-    if len(dish_title) < 3 or len(dish_title) > 100:
-        raise BadRequestError("Enter what you want to eat (3 to 100 characters).")
-    if len(description) < 5 or len(description) > 800:
-        raise BadRequestError("Describe the food, portion, or ingredients (at least 5 characters).")
+    if not raw_photo and len(description) < 2 and len(dish_title) < 2:
+        raise BadRequestError("Attach a food picture or write a short message for the seller.")
+
+    if not dish_title:
+        if description:
+            dish_title = (description[:57] + "...") if len(description) > 60 else description
+        else:
+            dish_title = "Food Picture Request"
+    if not description:
+        if raw_photo:
+            description = "Sent a food picture — please let me know if you can prepare this."
+        else:
+            description = dish_title
+    if not delivery_address:
+        addr_parts = [
+            str(user.get("buyer_landmark") or "").strip(),
+            str(user.get("buyer_area") or "").strip(),
+        ]
+        delivery_address = ", ".join(part for part in addr_parts if part)
 
     budget_naira: int | None = None
     if raw_budget is not None and str(raw_budget).strip() != "":
@@ -1569,20 +1584,31 @@ def handle_update_custom_request(
     user = _require_auth_user(headers)
     uid = user["id"]
 
-    next_status = str(body.get("status") or "").strip().lower()
+    raw_status = str(body.get("status") or "").strip().lower()
     seller_note = str(body.get("seller_note") or "").strip()[:400]
-    if next_status not in ("accepted", "declined"):
+    if raw_status and raw_status not in ("accepted", "declined"):
         raise BadRequestError("Status must be 'accepted' or 'declined'.")
 
     with get_db() as conn:
         existing = conn.execute(
-            "SELECT id, seller_id FROM custom_requests WHERE id = ?",
+            "SELECT id, seller_id, status FROM custom_requests WHERE id = ?",
             (request_id,),
         ).fetchone()
         if not existing:
             raise NotFoundError("Custom food request not found.")
         if existing["seller_id"] != uid:
             raise ForbiddenError("Only the selected seller can respond to this request.")
+
+        if not raw_status:
+            if not seller_note:
+                raise BadRequestError("Write a reply message or choose Accept / Decline.")
+            next_status = (
+                existing["status"]
+                if existing["status"] in ("accepted", "declined")
+                else "accepted"
+            )
+        else:
+            next_status = raw_status
 
         conn.execute(
             """

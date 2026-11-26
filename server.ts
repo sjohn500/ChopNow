@@ -107,6 +107,16 @@ async function main() {
 
   const app = express();
 
+  // Expose Maps API key from server environment when injected at runtime
+  app.get('/api/maps-config', (_req, res) => {
+    res.json({
+      apiKey:
+        process.env.VITE_GOOGLE_MAPS_API_KEY ||
+        process.env.GOOGLE_MAPS_API_KEY ||
+        '',
+    });
+  });
+
   // Forward all API calls and uploaded photos directly to the Python backend
   app.use('/api', proxyToPython);
   app.use('/uploads', proxyToPython);

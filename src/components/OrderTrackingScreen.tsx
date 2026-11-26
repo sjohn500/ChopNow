@@ -3,9 +3,11 @@ import {
   Bike,
   Check,
   Clock,
-  LocateFixed,
   MapPin,
+  MessageCircle,
+  Phone,
   RefreshCw,
+  Star,
   Store,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -19,6 +21,7 @@ import {
   UserRole,
 } from '../types/delivery';
 import { MobileBottomNav } from './MobileBottomNav';
+import { OrderTrackingMap } from './OrderTrackingMap';
 import { PlateImage } from './PlateImage';
 import { Badge, BadgeVariant, Button, Card, EmptyState } from './ui';
 
@@ -27,6 +30,7 @@ interface OrderTrackingScreenProps {
   orders: ActiveOrder[];
   currentUserId: string | null;
   userRole?: UserRole;
+  hasMapsApiKey?: boolean;
   onAdvanceStatus: (orderId: string, nextStatus: DbOrderStatus) => Promise<void>;
   onRefreshOrders: () => Promise<void>;
   onSelectOrder?: (order: ActiveOrder) => void;
@@ -44,8 +48,6 @@ const PROGRESS_STEPS: {
   { key: 'preparing', label: 'Preparing' },
   { key: 'delivered', label: 'Delivered' },
 ];
-
-type MapFocus = 'route' | 'kitchen' | 'dropoff';
 
 export function getOrderBadge(
   status: TrackingStage | DbOrderStatus
@@ -95,6 +97,7 @@ export function OrderTrackingScreen({
   orders,
   currentUserId,
   userRole = 'buyer',
+  hasMapsApiKey = false,
   onAdvanceStatus,
   onRefreshOrders,
   onSelectOrder,
@@ -102,7 +105,6 @@ export function OrderTrackingScreen({
   onBackHome,
   layoutMode = 'frame',
 }: OrderTrackingScreenProps) {
-  const [mapFocus, setMapFocus] = useState<MapFocus>('route');
   const [refreshing, setRefreshing] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -208,20 +210,6 @@ export function OrderTrackingScreen({
   const currentBadge = getOrderBadge(dbStatus);
   const isSeller = Boolean(currentUserId && order.sellerId === currentUserId);
   const isBuyer = Boolean(currentUserId && order.buyerId === currentUserId);
-
-  const riderCoords =
-    dbStatus === 'pending_payment' || dbStatus === 'paid'
-      ? { x: 82, y: 175 }
-      : dbStatus === 'accepted' || dbStatus === 'preparing'
-        ? { x: 185, y: 130 }
-        : { x: 294, y: 86 };
-
-  const mapTransform =
-    mapFocus === 'kitchen'
-      ? 'scale-125 origin-bottom-left'
-      : mapFocus === 'dropoff'
-        ? 'scale-125 origin-top-right'
-        : 'scale-100 origin-center';
 
   let nextAction: { label: string; status: DbOrderStatus } | null = null;
   if (isSeller) {
@@ -483,159 +471,51 @@ export function OrderTrackingScreen({
             </div>
           </div>
 
-          <div className={isResponsive ? 'lg:col-span-6' : ''}>
-            <Card
-              padding="none"
-              className="relative h-[320px] overflow-hidden md:h-[460px]"
-            >
-              <svg
-                viewBox="0 0 375 290"
-                preserveAspectRatio="xMidYMid slice"
-                className={`h-full w-full transition-transform duration-300 ${mapTransform}`}
-                aria-label="Live seller location and delivery route map"
-              >
-                <rect width="375" height="290" fill="#FFF8F3" />
+          <div className={isResponsive ? 'space-y-4 lg:col-span-6' : 'space-y-4'}>
+            <Card padding="none" className="overflow-hidden">
+              <OrderTrackingMap order={order} hasMapsApiKey={hasMapsApiKey} />
+            </Card>
 
-                <rect x="22" y="25" width="76" height="58" rx="10" fill="#FFE3DA" />
-                <rect x="115" y="18" width="98" height="65" rx="10" fill="#FFE3DA" />
-                <rect x="230" y="26" width="115" height="54" rx="10" fill="#FFE3DA" />
-                <rect x="26" y="102" width="82" height="72" rx="10" fill="#F1E4DC" />
-                <rect x="132" y="102" width="88" height="68" rx="10" fill="#FFE3DA" />
-                <rect x="242" y="98" width="102" height="76" rx="10" fill="#F1E4DC" />
-                <rect x="34" y="192" width="115" height="70" rx="10" fill="#FFE3DA" />
-                <rect x="172" y="192" width="165" height="68" rx="10" fill="#FFE3DA" />
-
-                <path
-                  d="M0 92 H375 M0 182 H375 M108 0 V290 M222 0 V290"
-                  stroke="#FFFFFF"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M0 92 H375 M0 182 H375 M108 0 V290 M222 0 V290"
-                  stroke="#F1E4DC"
-                  strokeWidth="1"
-                />
-
-                <text
-                  x="118"
-                  y="88"
-                  fill="#6B6B6B"
-                  fontSize="8"
-                  fontWeight="600"
-                  letterSpacing="0.5"
-                >
-                  {order.restaurantArea.toUpperCase()}
-                </text>
-
-                <path
-                  d="M 82 175 C 122 172, 136 135, 185 130 C 228 125, 250 96, 294 86"
-                  fill="none"
-                  stroke="#FF6F61"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                  strokeDasharray="7 6"
-                />
-
-                <g transform="translate(82, 175)">
-                  <circle r="13" fill="#2B2B2B" />
-                  <circle r="5" fill="#FFFFFF" />
-                  <rect
-                    x="-38"
-                    y="18"
-                    width="98"
-                    height="18"
-                    rx="9"
-                    fill="#FFFFFF"
+            <Card padding="sm">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <img
+                    src={order.rider.avatarUrl}
+                    alt={order.rider.name}
+                    className="h-11 w-11 shrink-0 rounded-full object-cover"
                   />
-                  <text
-                    x="11"
-                    y="30"
-                    textAnchor="middle"
-                    fill="#2B2B2B"
-                    fontSize="8.5"
-                    fontWeight="700"
-                  >
-                    {order.restaurantName.slice(0, 16)}
-                  </text>
-                </g>
-
-                <g transform="translate(294, 86)">
-                  <circle r="15" fill="#2E9E6B" fillOpacity="0.18" />
-                  <circle r="9" fill="#2E9E6B" />
-                  <circle r="3.5" fill="#FFFFFF" />
-                  <rect
-                    x="-44"
-                    y="-32"
-                    width="76"
-                    height="18"
-                    rx="9"
-                    fill="#2B2B2B"
-                  />
-                  <text
-                    x="-6"
-                    y="-20"
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="8.5"
-                    fontWeight="700"
-                  >
-                    Your Drop-off
-                  </text>
-                </g>
-
-                <motion.g
-                  initial={false}
-                  animate={{ x: riderCoords.x, y: riderCoords.y }}
-                  transition={{ type: 'spring', stiffness: 180, damping: 22 }}
-                >
-                  <circle
-                    r="12"
-                    fill="#FF6F61"
-                    stroke="#FFFFFF"
-                    strokeWidth="2.5"
-                  />
-                </motion.g>
-              </svg>
-
-              <div className="pointer-events-none absolute top-3.5 right-3.5 left-3.5 flex items-center justify-between">
-                <div className="pointer-events-auto rounded-full bg-surface/95 px-3 py-1.5 text-xs font-bold text-text-primary shadow-soft backdrop-blur-xs">
-                  <span className="tabular-nums-clean">
-                    {order.distanceKm} km route
-                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-heading truncate text-sm font-bold text-text-primary">
+                        {order.rider.name}
+                      </p>
+                      <span className="inline-flex items-center gap-0.5 text-xs font-bold text-text-primary">
+                        <Star className="h-3 w-3 fill-primary text-primary" />
+                        {order.rider.rating}
+                      </span>
+                    </div>
+                    <p className="truncate text-xs text-text-secondary">
+                      {order.rider.vehicle}
+                    </p>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setMapFocus('route')}
-                  aria-label="Recenter map"
-                  className="pointer-events-auto flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-surface text-primary shadow-soft"
-                >
-                  <LocateFixed className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="absolute right-3.5 bottom-3.5 left-3.5 flex justify-center gap-1.5">
-                {(
-                  [
-                    { id: 'route', label: 'Full Route' },
-                    { id: 'kitchen', label: 'Kitchen' },
-                    { id: 'dropoff', label: 'Drop-off' },
-                  ] as const
-                ).map((btn) => (
-                  <button
-                    key={btn.id}
-                    type="button"
-                    onClick={() => setMapFocus(btn.id)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
-                      mapFocus === btn.id
-                        ? 'bg-primary text-white'
-                        : 'bg-surface text-text-primary hover:bg-primary-soft'
-                    }`}
+                <div className="flex shrink-0 items-center gap-2">
+                  <a
+                    href={`sms:${order.rider.phone.replace(/\s+/g, '')}`}
+                    aria-label={`Message ${order.rider.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-success/12 text-success transition-colors hover:bg-success/20"
                   >
-                    {btn.label}
-                  </button>
-                ))}
+                    <MessageCircle className="h-4 w-4" />
+                  </a>
+                  <a
+                    href={`tel:${order.rider.phone.replace(/\s+/g, '')}`}
+                    aria-label={`Call ${order.rider.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-white shadow-sm transition-transform hover:scale-105"
+                  >
+                    <Phone className="h-4 w-4" />
+                  </a>
+                </div>
               </div>
             </Card>
           </div>

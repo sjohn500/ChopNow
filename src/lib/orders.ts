@@ -1,4 +1,9 @@
-import { getDistanceToRestaurant, INITIAL_ACTIVE_ORDER } from '../data/deliveryData';
+import {
+  calculateDistanceKm,
+  getDistanceToRestaurant,
+  INITIAL_ACTIVE_ORDER,
+} from '../data/deliveryData';
+import { getNigeriaLocationCoords } from '../data/nigeriaLocations';
 import type {
   ActiveOrder,
   DbOrderStatus,
@@ -64,6 +69,46 @@ function etaForStatus(status: DbOrderStatus): string {
   }
 }
 
+function resolveOrderCoords(
+  orderId: string,
+  kitchen: Restaurant | undefined,
+  buyerArea: string,
+  deliveryAddress: string | null
+): {
+  kitchenCoords: { lat: number; lng: number };
+  dropoffCoords: { lat: number; lng: number };
+} {
+  const kitchenCoords = kitchen
+    ? { lat: kitchen.lat, lng: kitchen.lng }
+    : getNigeriaLocationCoords(buyerArea);
+
+  const rawDropoff = getNigeriaLocationCoords(deliveryAddress || buyerArea);
+  const latDiff = Math.abs(rawDropoff.lat - kitchenCoords.lat);
+  const lngDiff = Math.abs(rawDropoff.lng - kitchenCoords.lng);
+
+  // If buyer and kitchen sit on nearly identical LGA coordinates, apply a
+  // deterministic neighborhood offset (~1.1 km) so pins & route render clearly.
+  if (latDiff < 0.004 && lngDiff < 0.004) {
+    let seed = 0;
+    for (let i = 0; i < orderId.length; i++) {
+      seed = (seed * 31 + orderId.charCodeAt(i)) % 360;
+    }
+    const angle = (seed * Math.PI) / 180;
+    return {
+      kitchenCoords,
+      dropoffCoords: {
+        lat: Number((kitchenCoords.lat + Math.sin(angle) * 0.009).toFixed(6)),
+        lng: Number((kitchenCoords.lng + Math.cos(angle) * 0.011).toFixed(6)),
+      },
+    };
+  }
+
+  return {
+    kitchenCoords,
+    dropoffCoords: rawDropoff,
+  };
+}
+
 export async function fetchMyOrders(
   restaurants: Restaurant[],
   buyerLocation: string
@@ -90,9 +135,21 @@ export async function fetchMyOrders(
       kitchen?.menu.find((m) => m.id === firstFoodId)?.imageUrl ??
       kitchen?.heroImageUrl;
 
+    const { kitchenCoords, dropoffCoords } = resolveOrderCoords(
+      row.id,
+      kitchen,
+      buyerLocation,
+      row.delivery_address
+    );
+
     const dist = kitchen
       ? getDistanceToRestaurant(buyerLocation, kitchen)
-      : 2.5;
+      : calculateDistanceKm(
+          kitchenCoords.lat,
+          kitchenCoords.lng,
+          dropoffCoords.lat,
+          dropoffCoords.lng
+        );
 
     return {
       id: row.id,
@@ -109,6 +166,8 @@ export async function fetchMyOrders(
       restaurantArea: kitchen?.area ?? buyerLocation,
       restaurantAddress: kitchen?.address ?? 'Local Kitchen',
       destination: row.delivery_address ?? buyerLocation,
+      kitchenCoords,
+      dropoffCoords,
       distanceKm: dist,
       itemsSummary,
       plateImageUrl: matchedPlateImage,

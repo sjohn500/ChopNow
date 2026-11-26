@@ -430,6 +430,8 @@ export const INITIAL_ACTIVE_ORDER: ActiveOrder = {
   restaurantArea: 'Eti-Osa, Lagos',
   restaurantAddress: '14 Admiralty Way, Lekki Phase 1',
   destination: '22 Admiralty Way, Eti-Osa, Lagos',
+  kitchenCoords: { lat: 6.4494, lng: 3.4692 },
+  dropoffCoords: { lat: 6.4438, lng: 3.4765 },
   distanceKm: 0.9,
   itemsSummary: '1x Smoky Party Jollof & Sweet Dodo, 1x Chilled Pineapple Zobo & Fruit Press',
   plateImageUrl: '/assets/aistudio/pexels-saizstudio-17952748_67761b9b.jpg',

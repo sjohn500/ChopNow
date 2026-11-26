@@ -84,6 +84,8 @@ export interface ActiveOrder {
   restaurantArea: string;
   restaurantAddress: string;
   destination: string;
+  kitchenCoords: { lat: number; lng: number };
+  dropoffCoords: { lat: number; lng: number };
   distanceKm: number;
   itemsSummary: string;
   plateImageUrl?: string;

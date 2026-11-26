@@ -1,4 +1,5 @@
-import { CheckCircle2, Menu } from 'lucide-react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { CheckCircle2, Menu, X } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import { SidebarContent } from './components/AppSidebar';
@@ -73,6 +74,13 @@ export default function App() {
   const [orders, setOrders] = useState<ActiveOrder[]>([]);
   const [activeOrderId, setActiveOrderId] = useState<string>('');
   const [toast, setToast] = useState<string | null>(null);
+  const [runtimeMapsApiKey, setRuntimeMapsApiKey] = useState<string>('');
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
+
+  const mapsApiKey =
+    (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ||
+    runtimeMapsApiKey;
 
   const refreshOrders = useCallback(
     async (kitchenList: Restaurant[], buyerArea: string) => {
@@ -190,6 +198,35 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => {
+      setMapsQuotaExceeded(true);
+      setQuotaBannerDismissed(false);
+    };
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (import.meta.env.VITE_GOOGLE_MAPS_API_KEY) return;
+    let active = true;
+    fetch('/api/maps-config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { apiKey?: string } | null) => {
+        if (active && data?.apiKey) {
+          setRuntimeMapsApiKey(data.apiKey);
+        }
+      })
+      .catch(() => {
+        // Ignore non-fatal config lookup failure
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selectedRestaurant =
     restaurants.find((r) => r.id === selectedRestaurantId) ?? restaurants[0];
@@ -627,6 +664,7 @@ export default function App() {
       orders={orders}
       currentUserId={currentUserId}
       userRole={user.role}
+      hasMapsApiKey={Boolean(mapsApiKey)}
       onAdvanceStatus={handleAdvanceOrderStatus}
       onRefreshOrders={() => refreshOrders(restaurants, location)}
       onSelectOrder={handleSelectOrder}
@@ -678,8 +716,35 @@ export default function App() {
     );
   }
 
-  return (
+  const appContent = (
     <MotionConfig reducedMotion="user">
+      {mapsQuotaExceeded && !quotaBannerDismissed && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 flex items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs text-amber-900 shadow-sm md:text-sm"
+        >
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-amber-950 underline hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuotaBannerDismissed(true)}
+            aria-label="Dismiss Google Maps quota notice"
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-amber-900 hover:bg-amber-200/60"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       <AnimatePresence mode="wait">
         {showLanding ? (
           <motion.div
@@ -882,5 +947,20 @@ export default function App() {
         )}
       </AnimatePresence>
     </MotionConfig>
+  );
+
+  if (!mapsApiKey) {
+    return appContent;
+  }
+
+  return (
+    <APIProvider
+      apiKey={mapsApiKey}
+      region="NG"
+      language="en"
+      libraries={['marker', 'routes']}
+    >
+      {appContent}
+    </APIProvider>
   );
 }

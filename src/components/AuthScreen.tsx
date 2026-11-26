@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { FormEvent, useState } from 'react';
+import { ApiError } from '../lib/api';
 import {
   getCurrentUserId,
   saveMyKitchen,
@@ -171,11 +172,25 @@ export function AuthScreen({
       }
       onLogin(sessionUser);
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Something went wrong. Please try again.'
-      );
+          : 'Something went wrong. Please try again.';
+      const isAlreadyRegistered =
+        mode === 'signup' &&
+        ((err instanceof ApiError &&
+          (err.status === 409 || err.code === 'conflict')) ||
+          /already (exists|have an account|registered)/i.test(msg));
+
+      if (isAlreadyRegistered) {
+        setMode('signin');
+        setInfo(
+          'You already have an account with this email. Please log in instead.'
+        );
+        setError('');
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -208,18 +223,51 @@ export function AuthScreen({
                 <UtensilsCrossed className="h-6 w-6" />
               </div>
               <h1 className="font-heading mt-3 text-2xl font-bold text-text-primary">
-                {isSignup ? 'Create your account' : 'Welcome back'}
+                {isSignup ? 'Create your account' : 'Log in to your account'}
               </h1>
               <p className="mt-1.5 text-sm text-text-secondary">
                 {promptMessage ||
                   (isSignup
                     ? 'Order homemade meals or sell from your kitchen.'
-                    : 'Sign in to order or manage your kitchen.')}
+                    : 'Welcome back — log in to order or manage your kitchen.')}
               </p>
             </div>
 
+            <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-full bg-bg p-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signup');
+                  setError('');
+                  setInfo('');
+                }}
+                className={`min-h-[42px] cursor-pointer rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
+                  isSignup
+                    ? 'bg-primary text-white shadow-soft'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signin');
+                  setError('');
+                  setInfo('');
+                }}
+                className={`min-h-[42px] cursor-pointer rounded-full px-3 text-xs font-semibold whitespace-nowrap transition-all duration-200 ${
+                  !isSignup
+                    ? 'bg-primary text-white shadow-soft'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Log In
+              </button>
+            </div>
+
             {isSignup && (
-              <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-full bg-bg p-1.5">
+              <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-full bg-bg p-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -362,7 +410,7 @@ export function AuthScreen({
               )}
 
               {info && (
-                <div className="rounded-[12px] bg-success/10 px-3.5 py-2.5 text-xs font-semibold text-success">
+                <div className="rounded-[12px] border border-primary/30 bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-text-primary">
                   {info}
                 </div>
               )}
@@ -379,7 +427,7 @@ export function AuthScreen({
                     ? role === 'seller'
                       ? 'Create Account & Kitchen'
                       : 'Create Account'
-                    : 'Sign In'}
+                    : 'Log In'}
               </Button>
 
               <p className="pt-1 text-center text-xs text-text-secondary">
@@ -393,7 +441,7 @@ export function AuthScreen({
                   }}
                   className="cursor-pointer font-semibold text-primary hover:text-primary-dark hover:underline"
                 >
-                  {isSignup ? 'Sign in' : 'Create an account'}
+                  {isSignup ? 'Log in instead' : 'Create an account'}
                 </button>
               </p>
             </form>

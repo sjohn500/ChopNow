@@ -35,6 +35,18 @@ type ApiErrorBody = {
   error_type?: string;
 };
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {}
@@ -63,13 +75,15 @@ export async function apiRequest<T>(
       parsed = JSON.parse(text);
     } catch {
       if (contentType.includes('text/html') || text.trimStart().startsWith('<')) {
-        throw new Error(
-          `Backend API unreachable at ${path} (received HTML instead of JSON). If you are using a Shared link, republish/update the app so the Python backend is live.`
+        throw new ApiError(
+          `Backend API unreachable at ${path} (received HTML instead of JSON). If you are using a Shared link, republish/update the app so the Python backend is live.`,
+          res.status
         );
       }
       if (res.ok) {
-        throw new Error(
-          `Unexpected non-JSON response from ${path}: ${text.slice(0, 120)}`
+        throw new ApiError(
+          `Unexpected non-JSON response from ${path}: ${text.slice(0, 120)}`,
+          res.status
         );
       }
       parsed = { error: text };
@@ -90,8 +104,10 @@ export async function apiRequest<T>(
         error: errBody.error,
       });
     }
-    throw new Error(
-      errBody.error || `Request failed with HTTP ${res.status}`
+    throw new ApiError(
+      errBody.error || `Request failed with HTTP ${res.status}`,
+      res.status,
+      errBody.code
     );
   }
 

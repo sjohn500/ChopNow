@@ -172,7 +172,7 @@ def handle_signup(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     with get_db() as conn:
         existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         if existing:
-            raise ConflictError("An account with this email already exists. Please sign in.")
+            raise ConflictError("You already have an account with this email. Please log in instead.")
 
         conn.execute(
             """

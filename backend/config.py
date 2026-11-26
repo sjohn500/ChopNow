@@ -23,6 +23,7 @@ class Settings:
     paystack_webhook_secret: str
     commission_percent: float
     paystack_transfer_fee_kobo: int
+    payout_mode: str
     app_url: str
     token_ttl_seconds: int
     debug_errors: bool
@@ -51,17 +52,20 @@ def load_settings() -> Settings:
     data_dir.mkdir(parents=True, exist_ok=True)
     uploads_dir.mkdir(parents=True, exist_ok=True)
 
-    raw_commission = os.environ.get("COMMISSION_PERCENT", "10").strip()
+    raw_commission = os.environ.get("COMMISSION_PERCENT", "0").strip()
     try:
         commission_percent = float(raw_commission)
     except ValueError:
-        commission_percent = 10.0
+        commission_percent = 0.0
 
-    raw_transfer_fee = os.environ.get("PAYSTACK_TRANSFER_FEE_KOBO", "5000").strip()
+    raw_transfer_fee = os.environ.get("PAYSTACK_TRANSFER_FEE_KOBO", "0").strip()
     try:
         paystack_transfer_fee_kobo = max(0, int(raw_transfer_fee))
     except ValueError:
-        paystack_transfer_fee_kobo = 5000
+        paystack_transfer_fee_kobo = 0
+
+    raw_payout_mode = os.environ.get("PAYOUT_MODE", "subaccount").strip().lower()
+    payout_mode = raw_payout_mode if raw_payout_mode in ("subaccount", "transfer") else "subaccount"
 
     raw_port = os.environ.get("PYTHON_BACKEND_PORT", "8765").strip()
     try:
@@ -81,6 +85,7 @@ def load_settings() -> Settings:
         paystack_webhook_secret=webhook_secret,
         commission_percent=commission_percent,
         paystack_transfer_fee_kobo=paystack_transfer_fee_kobo,
+        payout_mode=payout_mode,
         app_url=os.environ.get("APP_URL", "http://127.0.0.1:3000").rstrip("/"),
         token_ttl_seconds=60 * 60 * 24 * 14,  # 14 days
         debug_errors=os.environ.get("DEBUG_ERRORS", "true").lower() != "false",

@@ -113,6 +113,7 @@ def update_subaccount(
     business_name: str,
     bank_code: str,
     account_number: str,
+    commission_percent: float = 0.0,
 ) -> None:
     if is_sandbox_mode():
         return
@@ -124,6 +125,7 @@ def update_subaccount(
             "business_name": business_name,
             "settlement_bank": bank_code,
             "account_number": account_number,
+            "percentage_charge": commission_percent,
         },
     )
 
@@ -135,9 +137,10 @@ def initialize_transaction(
     reference: str,
     callback_url: str,
     order_id: str,
+    subaccount_code: str | None = None,
     commission_kobo: int = 0,
 ) -> str:
-    """Initialize Paystack checkout into the app's central settlement wallet."""
+    """Initialize Paystack checkout, optionally routing directly to a seller subaccount."""
     if is_sandbox_mode():
         return f"/api/payments/sandbox-checkout?reference={reference}&order={order_id}"
 
@@ -152,6 +155,17 @@ def initialize_transaction(
             "commission_kobo": commission_kobo,
         },
     }
+    if (
+        subaccount_code
+        and not subaccount_code.startswith("SUB_seed_")
+        and not subaccount_code.startswith("SUB_sandbox_")
+    ):
+        payload["subaccount"] = subaccount_code
+        # Deduct Paystack's processing fee from the subaccount share so the app owner's
+        # main account never goes negative when COMMISSION_PERCENT is 0.
+        payload["bearer"] = "subaccount"
+        if commission_kobo > 0:
+            payload["transaction_charge"] = commission_kobo
 
     data = _paystack_request("/transaction/initialize", method="POST", payload=payload)
     auth_url = (data.get("data") or {}).get("authorization_url")

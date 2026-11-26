@@ -665,13 +665,23 @@ def handle_save_bank(
             (uid,),
         ).fetchone()
 
-        if existing_payout and existing_payout["paystack_subaccount_code"]:
-            subaccount_code = existing_payout["paystack_subaccount_code"]
+        existing_sub = existing_payout["paystack_subaccount_code"] if existing_payout else ""
+        needs_live_sub = (
+            not paystack.is_sandbox_mode()
+            and (
+                not existing_sub
+                or existing_sub.startswith("SUB_sandbox_")
+                or existing_sub.startswith("SUB_seed_")
+            )
+        )
+        if existing_sub and not needs_live_sub:
+            subaccount_code = existing_sub
             paystack.update_subaccount(
                 subaccount_code=subaccount_code,
                 business_name=business_name,
                 bank_code=bank_code,
                 account_number=account_number,
+                commission_percent=config.settings.commission_percent,
             )
         else:
             subaccount_code = paystack.create_subaccount(
@@ -840,6 +850,44 @@ def handle_initialize_payment(
             (reference, order_id, total_kobo, now, now),
         )
 
+        seller_payout_row = conn.execute(
+            """
+            SELECT bank_code, account_number, account_name, paystack_subaccount_code
+            FROM seller_payout
+            WHERE seller_id = ?
+            """,
+            (seller_id,),
+        ).fetchone()
+
+    subaccount_code = (
+        seller_payout_row["paystack_subaccount_code"] if seller_payout_row else None
+    )
+    if (
+        config.settings.payout_mode == "subaccount"
+        and seller_payout_row
+        and not paystack.is_sandbox_mode()
+        and (
+            not subaccount_code
+            or subaccount_code.startswith("SUB_sandbox_")
+            or subaccount_code.startswith("SUB_seed_")
+        )
+    ):
+        subaccount_code = paystack.create_subaccount(
+            business_name=kitchen["business_name"],
+            bank_code=seller_payout_row["bank_code"],
+            account_number=seller_payout_row["account_number"],
+            commission_percent=config.settings.commission_percent,
+        )
+        with get_db() as conn:
+            conn.execute(
+                """
+                UPDATE seller_payout
+                SET paystack_subaccount_code = ?, updated_at = ?
+                WHERE seller_id = ?
+                """,
+                (subaccount_code, utc_now_iso(), seller_id),
+            )
+
     callback_origin = config.settings.app_url
     for key, val in headers.items():
         if key.lower() == "origin" and val:
@@ -852,6 +900,9 @@ def handle_initialize_payment(
         reference=reference,
         callback_url=f"{callback_origin}/?order={order_id}",
         order_id=order_id,
+        subaccount_code=(
+            subaccount_code if config.settings.payout_mode == "subaccount" else None
+        ),
         commission_kobo=commission_kobo,
     )
 
@@ -1039,7 +1090,8 @@ def _settle_payment_and_disburse(
 
         seller_bank = conn.execute(
             """
-            SELECT bank_code, account_number, account_name, transfer_recipient_code
+            SELECT bank_code, account_number, account_name,
+                   paystack_subaccount_code, transfer_recipient_code
             FROM seller_payout
             WHERE seller_id = ?
             """,
@@ -1092,7 +1144,7 @@ def _settle_payment_and_disburse(
             ),
         )
 
-    # --- Phase B: Call Paystack Transfers API outside SQLite write lock ---
+    # --- Phase B: Paystack Subaccount Auto-Split OR Transfers API Disbursement ---
     payout_status = "failed"
     gateway_transfer_code = ""
     failure_reason: str | None = None
@@ -1100,6 +1152,21 @@ def _settle_payment_and_disburse(
 
     if not seller_bank:
         failure_reason = "Seller has not registered a payout bank account yet."
+    elif (
+        config.settings.payout_mode == "subaccount"
+        and seller_bank["paystack_subaccount_code"]
+    ):
+        # Paystack routes the net payout directly to the seller's bank on settlement
+        # (`bearer: subaccount`), so no manual or balance transfer call is required.
+        sub_code = str(seller_bank["paystack_subaccount_code"])
+        payout_status = "success"
+        gateway_transfer_code = sub_code
+        gateway_response = {
+            "mode": "subaccount",
+            "subaccount_code": sub_code,
+            "bearer": "subaccount",
+            "status": "success",
+        }
     else:
         try:
             # Ensure a real transfer recipient exists when switching from sandbox/seed to live keys

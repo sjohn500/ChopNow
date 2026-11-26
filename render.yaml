@@ -9,10 +9,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PAYOUT_MODE
+        value: subaccount
       - key: COMMISSION_PERCENT
-        value: "10"
+        value: "0"
       - key: PAYSTACK_TRANSFER_FEE_KOBO
-        value: "5000"
+        value: "0"
       - key: DEBUG_ERRORS
         value: "true"
       - key: PAYSTACK_SECRET_KEY

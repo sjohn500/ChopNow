@@ -17,10 +17,13 @@ os.environ["CHOPBELLY_DB_PATH"] = str(Path(_TMP_DIR.name) / "test.db")
 os.environ["CHOPBELLY_UPLOADS_DIR"] = str(Path(_TMP_DIR.name) / "uploads")
 os.environ["PAYSTACK_SECRET_KEY"] = ""
 os.environ["PAYSTACK_WEBHOOK_SECRET"] = "whsec_chopbelly_test_secret"
+os.environ["PAYOUT_MODE"] = "transfer"
 os.environ["COMMISSION_PERCENT"] = "10"
 os.environ["PAYSTACK_TRANSFER_FEE_KOBO"] = "5000"
 
+from dataclasses import replace  # noqa: E402
 from backend.commission import calculateSplit, calculate_split  # noqa: E402
+from backend import config, paystack  # noqa: E402
 from backend.db import get_db, init_db  # noqa: E402
 from backend import routes  # noqa: E402
 from backend.errors import (  # noqa: E402
@@ -312,6 +315,46 @@ class BackendTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row["payout_status"], "failed")
         self.assertIn("balance is not enough", row["failure_reason"])
+
+    def test_subaccount_zero_commission_bearer_subaccount(self) -> None:
+        captured_payloads: list[dict] = []
+
+        def fake_request(path: str, *, method: str = "GET", payload: dict | None = None):
+            if path == "/transaction/initialize" and payload is not None:
+                captured_payloads.append(payload)
+                return {
+                    "status": True,
+                    "data": {"authorization_url": "https://checkout.paystack.com/test123"},
+                }
+            raise AssertionError(f"Unexpected Paystack call: {method} {path}")
+
+        sub_settings = replace(
+            config.settings,
+            paystack_secret_key="sk_test_mock_live",
+            payout_mode="subaccount",
+            commission_percent=0.0,
+            paystack_transfer_fee_kobo=0,
+        )
+        with (
+            mock.patch.object(config, "settings", sub_settings),
+            mock.patch("backend.paystack._paystack_request", side_effect=fake_request),
+        ):
+            auth_url = paystack.initialize_transaction(
+                email="buyer@test.ng",
+                amount_kobo=350_000,
+                reference="CHOP_SUBTEST001",
+                callback_url="https://chopbellyfull.onrender.com/?order=123",
+                order_id="123",
+                subaccount_code="ACCT_seller_999",
+                commission_kobo=0,
+            )
+
+        self.assertEqual(auth_url, "https://checkout.paystack.com/test123")
+        self.assertEqual(len(captured_payloads), 1)
+        sent = captured_payloads[0]
+        self.assertEqual(sent["subaccount"], "ACCT_seller_999")
+        self.assertEqual(sent["bearer"], "subaccount")
+        self.assertNotIn("transaction_charge", sent)
 
     def test_error_location_helper(self) -> None:
         try:

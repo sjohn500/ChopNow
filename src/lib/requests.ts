@@ -53,3 +53,23 @@ export async function updateCustomRequest(
   );
   return res.request;
 }
+
+export async function replaceCustomRequestPhoto(
+  requestId: string,
+  photo: string
+): Promise<CustomFoodRequest> {
+  const res = await apiRequest<{ request: CustomFoodRequest }>(
+    `/api/requests/${encodeURIComponent(requestId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ photo }),
+    }
+  );
+  return res.request;
+}
+
+export async function deleteCustomRequest(requestId: string): Promise<void> {
+  await apiRequest(`/api/requests/${encodeURIComponent(requestId)}`, {
+    method: 'DELETE',
+  });
+}

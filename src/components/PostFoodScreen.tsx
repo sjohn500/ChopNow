@@ -23,6 +23,7 @@ import {
   DishOrderStats,
   fetchSellerDashboardData,
   registerMyKitchenInDb,
+  replaceDishPhotoInDb,
   SellerKitchenRow,
   SellerOrderRow,
 } from '../lib/seller';
@@ -111,6 +112,7 @@ export function PostFoodScreen({
   layoutMode = 'frame',
 }: PostFoodScreenProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceDishFileInputRef = useRef<HTMLInputElement>(null);
   const isResponsive = layoutMode === 'responsive';
 
   const [loadingDashboard, setLoadingDashboard] = useState(true);
@@ -158,6 +160,7 @@ export function PostFoodScreen({
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [busyDishId, setBusyDishId] = useState<string | null>(null);
+  const [replacingDishId, setReplacingDishId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   // Custom requests from buyers
@@ -278,6 +281,7 @@ export function PostFoodScreen({
 
   async function handleFileSelected(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setError('');
     setIsProcessingPhoto(true);
@@ -290,6 +294,14 @@ export function PostFoodScreen({
       );
     } finally {
       setIsProcessingPhoto(false);
+    }
+  }
+
+  function handleDeleteDraftPhoto() {
+    setImageUrl('');
+    setError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   }
 
@@ -396,6 +408,41 @@ export function PostFoodScreen({
       await loadSellerStudio();
     } finally {
       setBusyDishId(null);
+    }
+  }
+
+  function handleStartReplaceDishPhoto(itemId: string) {
+    if (busyDishId) return;
+    setError('');
+    setReplacingDishId(itemId);
+    replaceDishFileInputRef.current?.click();
+  }
+
+  async function handleReplaceDishFileSelected(
+    e: ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    const targetDishId = replacingDishId;
+    e.target.value = '';
+    if (!file || !targetDishId) {
+      setReplacingDishId(null);
+      return;
+    }
+
+    setError('');
+    setBusyDishId(targetDishId);
+    try {
+      const compressed = await compressFoodPhoto(file);
+      await replaceDishPhotoInDb(targetDishId, compressed);
+      await onKitchenReady();
+      await loadSellerStudio();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not replace dish photo.'
+      );
+    } finally {
+      setBusyDishId(null);
+      setReplacingDishId(null);
     }
   }
 
@@ -744,14 +791,24 @@ export function PostFoodScreen({
                         alt={dishName || 'Food preview'}
                         className="h-full w-full"
                       />
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="absolute right-3 bottom-3 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-surface px-4 text-xs font-semibold text-text-primary shadow-md transition-colors hover:bg-primary-soft"
-                      >
-                        <Upload className="h-3.5 w-3.5 text-primary" />
-                        Replace Photo
-                      </button>
+                      <div className="absolute right-3 bottom-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-surface px-4 text-xs font-semibold text-text-primary shadow-md transition-colors hover:bg-primary-soft"
+                        >
+                          <Upload className="h-3.5 w-3.5 text-primary" />
+                          Replace Photo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeleteDraftPhoto}
+                          className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-surface px-4 text-xs font-semibold text-error shadow-md transition-colors hover:bg-error/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete Photo
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <button
@@ -912,6 +969,14 @@ export function PostFoodScreen({
                   </Card>
                 ) : (
                   <div className="space-y-3">
+                    <input
+                      ref={replaceDishFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleReplaceDishFileSelected}
+                      className="hidden"
+                    />
                     {dishes.map((dish) => {
                       const isAvailable = dish.isAvailable !== false;
                       const stats = dishStats[dish.id];
@@ -956,7 +1021,18 @@ export function PostFoodScreen({
                             </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleStartReplaceDishPhoto(dish.id)}
+                              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-full border border-border-soft bg-bg px-3 text-xs font-semibold text-text-primary transition-colors hover:bg-primary-soft disabled:opacity-50"
+                            >
+                              <Upload className="h-3 w-3 text-primary" />
+                              {isBusy && replacingDishId === dish.id
+                                ? 'Replacing...'
+                                : 'Replace Photo'}
+                            </button>
                             <button
                               type="button"
                               disabled={isBusy}

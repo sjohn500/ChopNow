@@ -454,6 +454,39 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(reply_res["request"]["status"], "accepted")
         self.assertIn("₦4,000", reply_res["request"]["seller_note"])
 
+        # Buyer replaces a wrong food picture on their sent request
+        status, replaced_req = routes.handle_update_custom_request(
+            buyer_headers,
+            pic_req["id"],
+            {"photo": "/assets/aistudio/pexels-discountedchef-40262791_428c23ce.jpg"},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("428c23ce", replaced_req["request"]["photo_url"])
+
+        # Buyer deletes a wrong request picture completely
+        status, del_req = routes.handle_delete_custom_request(buyer_headers, pic_req["id"])
+        self.assertEqual(status, 200)
+        self.assertTrue(del_req["ok"])
+
+        # Seller publishes a dish and replaces its photo if wrong
+        _, dish_out = routes.handle_publish_dish(
+            seller_headers,
+            {
+                "name": "Pounded Yam Bowl",
+                "description": "Freshly pounded yam with rich egusi soup.",
+                "price_naira": 3800,
+                "category": "Swallows",
+                "photo": "/assets/aistudio/pexels-saizstudio-17952748_67761b9b.jpg",
+            },
+        )
+        status, dish_patch = routes.handle_toggle_dish(
+            seller_headers,
+            dish_out["dish"]["id"],
+            {"photo": "/assets/aistudio/pexels-discountedchef-40262791_428c23ce.jpg"},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("428c23ce", dish_patch["image_url"])
+
     def test_error_location_helper(self) -> None:
         try:
             json.loads("{bad json")

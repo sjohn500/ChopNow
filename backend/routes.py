@@ -552,17 +552,39 @@ def handle_toggle_dish(
     body: dict[str, Any],
 ) -> tuple[int, dict[str, Any]]:
     user = _require_auth_user(headers)
-    is_available = 1 if bool(body.get("is_available")) else 0
+    raw_photo = str(body.get("photo") or "").strip()
 
     with get_db() as conn:
-        cur = conn.execute(
-            "UPDATE foods SET is_available = ? WHERE id = ? AND seller_id = ?",
-            (is_available, food_id, user["id"]),
-        )
-        if cur.rowcount == 0:
+        existing = conn.execute(
+            "SELECT id, is_available, image_url FROM foods WHERE id = ? AND seller_id = ?",
+            (food_id, user["id"]),
+        ).fetchone()
+        if not existing:
             raise NotFoundError("Dish not found in your kitchen.")
 
-    return 200, {"ok": True, "is_available": bool(is_available)}
+        next_available = (
+            1
+            if bool(body.get("is_available"))
+            else 0
+            if "is_available" in body
+            else int(existing["is_available"])
+        )
+        next_image_url = (
+            save_photo_input(user["id"], raw_photo)
+            if raw_photo
+            else str(existing["image_url"] or "")
+        )
+
+        conn.execute(
+            "UPDATE foods SET is_available = ?, image_url = ? WHERE id = ? AND seller_id = ?",
+            (next_available, next_image_url, food_id, user["id"]),
+        )
+
+    return 200, {
+        "ok": True,
+        "is_available": bool(next_available),
+        "image_url": next_image_url,
+    }
 
 
 def handle_delete_dish(headers: dict[str, str], food_id: str) -> tuple[int, dict[str, Any]]:
@@ -1584,20 +1606,58 @@ def handle_update_custom_request(
     user = _require_auth_user(headers)
     uid = user["id"]
 
-    raw_status = str(body.get("status") or "").strip().lower()
-    seller_note = str(body.get("seller_note") or "").strip()[:400]
-    if raw_status and raw_status not in ("accepted", "declined"):
-        raise BadRequestError("Status must be 'accepted' or 'declined'.")
-
     with get_db() as conn:
         existing = conn.execute(
-            "SELECT id, seller_id, status FROM custom_requests WHERE id = ?",
+            "SELECT id, buyer_id, seller_id, status, photo_url, description FROM custom_requests WHERE id = ?",
             (request_id,),
         ).fetchone()
         if not existing:
             raise NotFoundError("Custom food request not found.")
-        if existing["seller_id"] != uid:
-            raise ForbiddenError("Only the selected seller can respond to this request.")
+
+        is_seller = existing["seller_id"] == uid
+        is_buyer = existing["buyer_id"] == uid
+
+        if not is_seller and not is_buyer:
+            raise ForbiddenError("You are not part of this food request.")
+
+        # Buyer replacing their sent food picture or editing note
+        if is_buyer and not is_seller:
+            if "status" in body or "seller_note" in body:
+                raise ForbiddenError("Only the selected seller can respond to this request.")
+
+            raw_photo = str(body.get("photo") or "").strip()
+            remove_photo = bool(body.get("remove_photo"))
+            next_photo_url = existing["photo_url"]
+
+            if raw_photo:
+                next_photo_url = save_photo_input(uid, raw_photo)
+            elif remove_photo:
+                next_photo_url = None
+
+            next_desc = (
+                str(body.get("description") or "").strip()[:800]
+                if "description" in body
+                else str(existing["description"] or "")
+            )
+            if not next_photo_url and len(next_desc) < 2:
+                raise BadRequestError("Add a replacement food picture or delete this message.")
+
+            conn.execute(
+                """
+                UPDATE custom_requests
+                SET photo_url = ?, description = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (next_photo_url, next_desc, utc_now_iso(), request_id),
+            )
+            updated = _fetch_custom_request_row(conn, request_id)
+            return 200, {"request": updated}
+
+        # Seller replying / accepting / declining
+        raw_status = str(body.get("status") or "").strip().lower()
+        seller_note = str(body.get("seller_note") or "").strip()[:400]
+        if raw_status and raw_status not in ("accepted", "declined"):
+            raise BadRequestError("Status must be 'accepted' or 'declined'.")
 
         if not raw_status:
             if not seller_note:
@@ -1621,4 +1681,26 @@ def handle_update_custom_request(
         updated = _fetch_custom_request_row(conn, request_id)
 
     return 200, {"request": updated}
+
+
+def handle_delete_custom_request(
+    headers: dict[str, str],
+    request_id: str,
+) -> tuple[int, dict[str, Any]]:
+    user = _require_auth_user(headers)
+    uid = user["id"]
+
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT id, buyer_id, seller_id FROM custom_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if not existing:
+            raise NotFoundError("Custom food request not found.")
+        if existing["buyer_id"] != uid and existing["seller_id"] != uid:
+            raise ForbiddenError("Only the sender or seller can delete this request.")
+
+        conn.execute("DELETE FROM custom_requests WHERE id = ?", (request_id,))
+
+    return 200, {"ok": True}
 

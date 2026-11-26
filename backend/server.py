@@ -309,14 +309,21 @@ class ChopBellyRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(status_out, payload)
                 return
 
-            if method == "PATCH" and path.startswith("/api/requests/"):
+            if path.startswith("/api/requests/"):
                 request_id = path[len("/api/requests/"):]
                 if request_id and "/" not in request_id:
-                    status_out, payload = routes.handle_update_custom_request(
-                        headers, request_id, self._read_json_body()
-                    )
-                    self._send_json(status_out, payload)
-                    return
+                    if method == "PATCH":
+                        status_out, payload = routes.handle_update_custom_request(
+                            headers, request_id, self._read_json_body()
+                        )
+                        self._send_json(status_out, payload)
+                        return
+                    if method == "DELETE":
+                        status_out, payload = routes.handle_delete_custom_request(
+                            headers, request_id
+                        )
+                        self._send_json(status_out, payload)
+                        return
 
             raise NotFoundError(f"No route matched {method} {path}")
 

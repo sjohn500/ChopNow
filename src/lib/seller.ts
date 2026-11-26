@@ -152,6 +152,20 @@ export async function toggleDishAvailabilityInDb(
   });
 }
 
+export async function replaceDishPhotoInDb(
+  itemId: string,
+  photo: string
+): Promise<string> {
+  const res = await apiRequest<{ ok: boolean; image_url?: string }>(
+    `/api/seller/foods/${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ photo }),
+    }
+  );
+  return res.image_url ?? photo;
+}
+
 export async function deleteDishFromDb(itemId: string): Promise<void> {
   await apiRequest(`/api/seller/foods/${encodeURIComponent(itemId)}`, {
     method: 'DELETE',

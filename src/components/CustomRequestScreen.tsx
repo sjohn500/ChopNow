@@ -10,6 +10,8 @@ import {
   Search,
   Send,
   Store,
+  Trash2,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -23,7 +25,12 @@ import {
   useState,
 } from 'react';
 import { isUuid } from '../lib/orders';
-import { createCustomRequest, fetchCustomRequests } from '../lib/requests';
+import {
+  createCustomRequest,
+  deleteCustomRequest,
+  fetchCustomRequests,
+  replaceCustomRequestPhoto,
+} from '../lib/requests';
 import {
   AuthUser,
   CustomFoodRequest,
@@ -71,6 +78,7 @@ export function CustomRequestScreen({
   onRequestSent,
 }: CustomRequestScreenProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement>(null);
 
   const availableSellers = useMemo(
     () =>
@@ -90,6 +98,10 @@ export function CustomRequestScreen({
   const [photo, setPhoto] = useState('');
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [replacingRequestId, setReplacingRequestId] = useState<string | null>(
+    null
+  );
+  const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -201,6 +213,70 @@ export function CustomRequestScreen({
     } finally {
       setIsProcessingPhoto(false);
       e.target.value = '';
+    }
+  }
+
+  function handleClearDraftPhoto() {
+    setPhoto('');
+    setError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }
+
+  function handleStartReplaceSentPhoto(requestId: string) {
+    setError('');
+    setSuccessMsg('');
+    setReplacingRequestId(requestId);
+    replaceFileInputRef.current?.click();
+  }
+
+  async function handleReplaceSentFileSelected(
+    e: ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    const targetId = replacingRequestId;
+    e.target.value = '';
+    if (!file || !targetId) {
+      setReplacingRequestId(null);
+      return;
+    }
+
+    setError('');
+    setSuccessMsg('');
+    setBusyRequestId(targetId);
+    try {
+      const compressed = await compressFoodPhoto(file);
+      const updated = await replaceCustomRequestPhoto(targetId, compressed);
+      setRequests((prev) =>
+        prev.map((r) => (r.id === updated.id ? updated : r))
+      );
+      setSuccessMsg('Picture replaced!');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not replace picture.'
+      );
+    } finally {
+      setBusyRequestId(null);
+      setReplacingRequestId(null);
+    }
+  }
+
+  async function handleDeleteSentRequest(requestId: string) {
+    if (busyRequestId) return;
+    setError('');
+    setSuccessMsg('');
+    setBusyRequestId(requestId);
+    try {
+      await deleteCustomRequest(requestId);
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setSuccessMsg('Picture message deleted.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not delete picture.'
+      );
+    } finally {
+      setBusyRequestId(null);
     }
   }
 
@@ -486,36 +562,78 @@ export function CustomRequestScreen({
                   </Card>
                 ) : (
                   <div className="space-y-4">
-                    {sellerThread.map((req) => (
-                      <div key={req.id} className="space-y-2">
-                        {/* Buyer's sent food picture / note */}
-                        <div className="ml-auto max-w-[90%] rounded-[18px] rounded-br-[6px] bg-primary-soft/80 p-3.5 text-text-primary sm:max-w-[78%]">
-                          {req.photo_url && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewPhotoUrl(req.photo_url ?? null)
-                              }
-                              className="mb-2 block w-full cursor-pointer overflow-hidden rounded-[12px] bg-surface"
-                            >
-                              <PlateImage
-                                src={req.photo_url}
-                                alt={req.dish_title}
-                                className="aspect-[4/3] w-full object-cover"
-                              />
-                            </button>
-                          )}
+                    <input
+                      ref={replaceFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleReplaceSentFileSelected}
+                      className="hidden"
+                    />
 
-                          {req.description && (
-                            <p className="text-sm font-medium text-text-primary">
-                              {req.description}
-                            </p>
-                          )}
+                    {sellerThread.map((req) => {
+                      const isBusy = busyRequestId === req.id;
+                      return (
+                        <div key={req.id} className="space-y-2">
+                          {/* Buyer's sent food picture / note */}
+                          <div className="ml-auto max-w-[90%] rounded-[18px] rounded-br-[6px] bg-primary-soft/80 p-3.5 text-text-primary sm:max-w-[78%]">
+                            {req.photo_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewPhotoUrl(req.photo_url ?? null)
+                                }
+                                className="mb-2 block w-full cursor-pointer overflow-hidden rounded-[12px] bg-surface"
+                              >
+                                <PlateImage
+                                  src={req.photo_url}
+                                  alt={req.dish_title}
+                                  className="aspect-[4/3] w-full object-cover"
+                                />
+                              </button>
+                            )}
 
-                          <p className="mt-1.5 text-[11px] text-text-secondary">
-                            You · {formatMessageTime(req.created_at)}
-                          </p>
-                        </div>
+                            {req.description && (
+                              <p className="text-sm font-medium text-text-primary">
+                                {req.description}
+                              </p>
+                            )}
+
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-[11px] text-text-secondary">
+                                You · {formatMessageTime(req.created_at)}
+                              </p>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleStartReplaceSentPhoto(req.id)
+                                  }
+                                  className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-surface px-3 text-[11px] font-semibold text-text-primary transition-colors hover:bg-primary/25 disabled:opacity-50"
+                                >
+                                  <Upload className="h-3 w-3 text-primary-dark" />
+                                  {isBusy && replacingRequestId === req.id
+                                    ? 'Replacing...'
+                                    : req.photo_url
+                                      ? 'Replace Picture'
+                                      : 'Add Picture'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleDeleteSentRequest(req.id)
+                                  }
+                                  className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-surface px-3 text-[11px] font-semibold text-error transition-colors hover:bg-error/10 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          </div>
 
                         {/* Seller's in-app reply */}
                         <div className="mr-auto max-w-[90%] rounded-[18px] rounded-bl-[6px] border border-border-soft bg-surface p-3.5 sm:max-w-[78%]">
@@ -557,7 +675,8 @@ export function CustomRequestScreen({
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -577,20 +696,42 @@ export function CustomRequestScreen({
                 />
 
                 {photo && (
-                  <div className="relative inline-block overflow-hidden rounded-[14px] border border-border-soft bg-primary-soft">
-                    <img
-                      src={photo}
-                      alt="Food picture ready to send"
-                      className="h-32 w-44 object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Remove food picture"
-                      onClick={() => setPhoto('')}
-                      className="absolute top-1.5 right-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-text-primary/80 text-bg hover:bg-error"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="relative inline-block overflow-hidden rounded-[14px] border border-border-soft bg-primary-soft">
+                      <img
+                        src={photo}
+                        alt="Food picture ready to send"
+                        className="h-32 w-44 object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Delete food picture"
+                        onClick={handleClearDraftPhoto}
+                        className="absolute top-1.5 right-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-text-primary/80 text-bg hover:bg-error"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isProcessingPhoto || submitting}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-border-soft bg-bg px-3.5 text-xs font-semibold text-text-primary hover:bg-primary-soft"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-primary-dark" />
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isProcessingPhoto || submitting}
+                        onClick={handleClearDraftPhoto}
+                        className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-error/25 bg-error/8 px-3.5 text-xs font-semibold text-error hover:bg-error/15"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -605,7 +746,7 @@ export function CustomRequestScreen({
                     {isProcessingPhoto
                       ? 'Preparing...'
                       : photo
-                        ? 'Change Picture'
+                        ? 'Replace Picture'
                         : 'Send Food Picture'}
                   </button>
 

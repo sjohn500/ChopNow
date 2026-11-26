@@ -1,16 +1,15 @@
 import { CheckCircle2, Menu } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
-import { AppViewMode, SidebarContent } from './components/AppSidebar';
+import { SidebarContent } from './components/AppSidebar';
 import { AuthScreen } from './components/AuthScreen';
+import { CustomRequestScreen } from './components/CustomRequestScreen';
 import { HomeDiscoveryScreen } from './components/HomeDiscoveryScreen';
-import { IPhoneFrame } from './components/IPhoneFrame';
 import { LandingPage } from './components/LandingPage';
 import { OrderTrackingScreen } from './components/OrderTrackingScreen';
 import { PostFoodScreen } from './components/PostFoodScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { RestaurantMenuScreen } from './components/RestaurantMenuScreen';
-import { SwipeableScreenDeck } from './components/SwipeableScreenDeck';
 import { EmptyState } from './components/ui';
 import { INITIAL_USER, RESTAURANTS } from './data/deliveryData';
 import { signOut } from './lib/auth';
@@ -57,7 +56,6 @@ export default function App() {
     restaurantId?: string;
   } | null>(null);
 
-  const [viewMode, setViewMode] = useState<AppViewMode>('responsive');
   const [activeScreen, setActiveScreen] = useState<ScreenId>('home');
   const [activeCategory, setActiveCategory] = useState<FoodCategoryKey>('all');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -68,6 +66,9 @@ export default function App() {
     INITIAL_USER.buyerArea || 'Eti-Osa, Lagos'
   );
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>('');
+  const [initialRequestSellerId, setInitialRequestSellerId] = useState<
+    string | undefined
+  >(undefined);
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [orders, setOrders] = useState<ActiveOrder[]>([]);
   const [activeOrderId, setActiveOrderId] = useState<string>('');
@@ -213,7 +214,28 @@ export default function App() {
 
   function handleChangeLocation(nextLocation: string) {
     setLocation(nextLocation);
-    setUser((prev) => ({ ...prev, buyerArea: nextLocation }));
+    setUser((prev) => {
+      const updated = { ...prev, buyerArea: nextLocation };
+      if (isAuthenticated && prev.name) {
+        updateMyProfileInDb({
+          full_name: prev.name,
+          phone: prev.phone,
+          buyer_area: nextLocation,
+          buyer_landmark: prev.buyerLandmark,
+        }).catch(() => {
+          // Non-fatal if background sync fails
+        });
+      }
+      return updated;
+    });
+  }
+
+  function handleNavigateScreen(screen: ScreenId) {
+    if (screen === 'post' && user.role !== 'seller') {
+      setActiveScreen('request');
+      return;
+    }
+    setActiveScreen(screen);
   }
 
   function handleEnterApp(screen: ScreenId = 'home') {
@@ -222,13 +244,12 @@ export default function App() {
       openAuthScreen(
         screen === 'post' ? 'seller' : 'buyer',
         screen === 'post'
-          ? 'Sign in or create an account before posting a plate on ChopBellyFull.'
+          ? 'Sign in or create a Seller account before posting food on ChopBellyFull.'
           : 'Sign in or create an account first to explore local kitchens near you.'
       );
       return;
     }
-    setActiveScreen(screen);
-    if (viewMode === 'grid') setViewMode('responsive');
+    handleNavigateScreen(screen);
     setShowAuth(false);
     setShowLanding(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -246,9 +267,7 @@ export default function App() {
     setSelectedRestaurantId(restaurant.id);
     setShowAuth(false);
     setShowLanding(false);
-    if (viewMode !== 'grid') {
-      setActiveScreen('menu');
-    }
+    setActiveScreen('menu');
   }
 
   function handleOrderPlate(restaurant: Restaurant, item: MenuItem) {
@@ -273,16 +292,17 @@ export default function App() {
       }
       return [...base, { item, quantity: 1 }];
     });
-    if (viewMode !== 'grid') {
-      setActiveScreen('menu');
-    }
+    setActiveScreen('menu');
     setToast(`Added ${item.name} from ${restaurant.name} to your tray.`);
   }
 
   function handleTrackKitchenLocation(_restaurant: Restaurant) {
-    if (viewMode !== 'grid') {
-      setActiveScreen('orders');
-    }
+    setActiveScreen('orders');
+  }
+
+  function handleAskKitchen(restaurant: Restaurant) {
+    setInitialRequestSellerId(restaurant.id);
+    setActiveScreen('request');
   }
 
   function handleAddItem(item: MenuItem) {
@@ -344,9 +364,7 @@ export default function App() {
 
   function handleSelectOrder(order: ActiveOrder) {
     if (order.id) setActiveOrderId(order.id);
-    if (viewMode !== 'grid') {
-      setActiveScreen('orders');
-    }
+    setActiveScreen('orders');
   }
 
   async function handleLogin(nextUser: AuthUser) {
@@ -366,7 +384,11 @@ export default function App() {
 
     const fallbackScreen: ScreenId =
       nextUser.role === 'seller' ? 'post' : 'home';
-    const targetScreen = pendingTarget?.screen ?? fallbackScreen;
+    const requestedScreen = pendingTarget?.screen ?? fallbackScreen;
+    const targetScreen: ScreenId =
+      requestedScreen === 'post' && nextUser.role !== 'seller'
+        ? 'request'
+        : requestedScreen;
     if (pendingTarget?.restaurantId) {
       setSelectedRestaurantId(pendingTarget.restaurantId);
     }
@@ -521,8 +543,6 @@ export default function App() {
     setToast('Kitchens and orders refreshed.');
   }
 
-  const screenLayoutMode = viewMode === 'responsive' ? 'responsive' : 'frame';
-
   const homeScreenNode = (
     <HomeDiscoveryScreen
       restaurants={restaurants}
@@ -534,10 +554,9 @@ export default function App() {
       onSelectRestaurant={handleSelectRestaurant}
       onOrderPlate={handleOrderPlate}
       onRefresh={handleRefreshAll}
-      onNavigateScreen={setActiveScreen}
+      onNavigateScreen={handleNavigateScreen}
       activeOrderCount={activeOrderCount}
-      overlayInset={viewMode === 'phone'}
-      layoutMode={screenLayoutMode}
+      layoutMode="responsive"
     />
   );
 
@@ -551,16 +570,17 @@ export default function App() {
       onAddItem={handleAddItem}
       onDecrementItem={handleDecrementItem}
       onTrackKitchenLocation={handleTrackKitchenLocation}
+      onAskKitchen={handleAskKitchen}
       onEditProfile={() => setActiveScreen('profile')}
       onStartPaystackCheckout={handleStartPaystackCheckout}
-      layoutMode={screenLayoutMode}
+      layoutMode="responsive"
     />
   ) : (
     <div className="mx-auto max-w-xl px-4 py-12">
       <EmptyState
         emoji="🍲"
         title="No kitchen selected yet"
-        description="Explore kitchens on the Home feed or post a dish from your kitchen."
+        description="Explore kitchens on the Home feed to browse plates near you."
         actionLabel="Browse Food"
         onAction={() => setActiveScreen('home')}
       />
@@ -575,10 +595,23 @@ export default function App() {
       onUpdateDeliveryFee={handleUpdateDeliveryFee}
       onToggleDishAvailability={handleToggleDishAvailability}
       onDeleteDish={handleDeleteDish}
-      onNavigateScreen={setActiveScreen}
+      onNavigateScreen={handleNavigateScreen}
       activeOrderCount={activeOrderCount}
-      overlayInset={viewMode === 'phone'}
-      layoutMode={screenLayoutMode}
+      layoutMode="responsive"
+    />
+  );
+
+  const requestScreenNode = (
+    <CustomRequestScreen
+      user={user}
+      restaurants={restaurants}
+      location={location}
+      initialSellerId={initialRequestSellerId}
+      onNavigateScreen={handleNavigateScreen}
+      activeOrderCount={activeOrderCount}
+      onRequestSent={(kitchenName) =>
+        setToast(`Request sent directly to ${kitchenName}!`)
+      }
     />
   );
 
@@ -587,12 +620,13 @@ export default function App() {
       order={activeOrder}
       orders={orders}
       currentUserId={currentUserId}
+      userRole={user.role}
       onAdvanceStatus={handleAdvanceOrderStatus}
       onRefreshOrders={() => refreshOrders(restaurants, location)}
       onSelectOrder={handleSelectOrder}
-      onNavigateScreen={setActiveScreen}
+      onNavigateScreen={handleNavigateScreen}
       onBackHome={() => setActiveScreen('home')}
-      layoutMode={screenLayoutMode}
+      layoutMode="responsive"
     />
   );
 
@@ -605,11 +639,10 @@ export default function App() {
       onToggleDishAvailability={handleToggleDishAvailability}
       onDeleteDish={handleDeleteDish}
       onSelectOrder={handleSelectOrder}
-      onNavigateScreen={setActiveScreen}
+      onNavigateScreen={handleNavigateScreen}
       onLogout={handleLogout}
       onResetDemo={handleRefreshAll}
-      overlayInset={viewMode === 'phone'}
-      layoutMode={screenLayoutMode}
+      layoutMode="responsive"
     />
   );
 
@@ -618,7 +651,9 @@ export default function App() {
       case 'menu':
         return menuScreenNode;
       case 'post':
-        return postScreenNode;
+        return user.role === 'seller' ? postScreenNode : requestScreenNode;
+      case 'request':
+        return requestScreenNode;
       case 'orders':
         return ordersScreenNode;
       case 'profile':
@@ -696,21 +731,14 @@ export default function App() {
                 user={user}
                 location={location}
                 activeScreen={activeScreen}
-                viewMode={viewMode}
                 activeOrderCount={activeOrderCount}
-                onSelectScreen={(screen) => {
-                  setActiveScreen(screen);
-                  if (viewMode === 'grid') setViewMode('responsive');
-                }}
-                onChangeViewMode={setViewMode}
+                onSelectScreen={handleNavigateScreen}
                 onFilterLocalFood={() => {
                   setActiveCategory('jollof');
                   setActiveScreen('home');
-                  if (viewMode === 'grid') setViewMode('responsive');
                 }}
                 onOpenLanding={() => setShowLanding(true)}
                 onLogout={handleLogout}
-                onResetDemo={handleRefreshAll}
               />
             </aside>
 
@@ -736,151 +764,62 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => setActiveScreen('post')}
+                    onClick={() =>
+                      handleNavigateScreen(
+                        user.role === 'seller' ? 'post' : 'request'
+                      )
+                    }
                     className="min-h-[38px] shrink-0 cursor-pointer rounded-full bg-primary px-4 text-xs font-semibold whitespace-nowrap text-text-primary shadow-xs transition-colors duration-200 hover:bg-primary-dark"
                   >
-                    + Post Food
+                    {user.role === 'seller' ? '+ Post Food' : 'Ask Kitchen'}
                   </button>
                 </div>
 
-                {viewMode === 'responsive' && (
-                  <div className="hidden items-center gap-2 border-t border-border-soft px-4 py-2 md:flex lg:hidden">
-                    {(
-                      [
-                        { id: 'home', label: 'Home' },
-                        { id: 'menu', label: 'Kitchen' },
-                        { id: 'post', label: 'Post Food' },
-                        { id: 'orders', label: 'Orders' },
-                        { id: 'profile', label: 'Profile' },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveScreen(tab.id)}
-                        className={`min-h-[36px] cursor-pointer rounded-full px-4 text-xs font-semibold whitespace-nowrap transition-colors duration-150 ${
-                          activeScreen === tab.id
-                            ? 'bg-primary text-text-primary shadow-xs'
-                            : 'bg-primary-soft text-text-primary hover:bg-primary/35'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="hidden items-center gap-2 border-t border-border-soft px-4 py-2 md:flex lg:hidden">
+                  {(
+                    [
+                      { id: 'home', label: 'Home' },
+                      { id: 'menu', label: 'Kitchen' },
+                      user.role === 'seller'
+                        ? { id: 'post', label: 'Post Food' }
+                        : { id: 'request', label: 'Ask Kitchen' },
+                      { id: 'orders', label: 'Orders' },
+                      { id: 'profile', label: 'Profile' },
+                    ] as { id: ScreenId; label: string }[]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleNavigateScreen(tab.id)}
+                      className={`min-h-[36px] cursor-pointer rounded-full px-4 text-xs font-semibold whitespace-nowrap transition-colors duration-150 ${
+                        activeScreen === tab.id
+                          ? 'bg-primary text-text-primary shadow-xs'
+                          : 'bg-primary-soft text-text-primary hover:bg-primary/35'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </header>
 
-              {viewMode === 'responsive' ? (
-                <main className="flex-1">
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={activeScreen}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{
-                        duration: 0.18,
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                      className="h-full"
-                    >
-                      {renderActiveScreenNode()}
-                    </motion.div>
-                  </AnimatePresence>
-                </main>
-              ) : (
-                <main className="flex-1 px-4 py-6 md:px-8 md:py-8">
-                  <div className="mx-auto max-w-6xl">
-                    <div className="mb-6 flex flex-col justify-between gap-3 md:flex-row md:items-end">
-                      <div>
-                        <h1 className="font-heading text-2xl font-bold tracking-tight text-balance text-text-primary md:text-3xl">
-                          {viewMode === 'phone'
-                            ? 'Mobile frame preview — swipe between screens.'
-                            : 'ChopBellyFull mobile showcase — three key screens.'}
-                        </h1>
-                        <p className="mt-1 text-sm text-text-secondary">
-                          Switch back to Full mode in the sidebar anytime to use
-                          ChopBellyFull across phone, tablet, and desktop widths.
-                        </p>
-                      </div>
-                    </div>
-
-                    {viewMode === 'phone' ? (
-                      <div className="flex flex-col items-center">
-                        <IPhoneFrame
-                          overlayStatusBar
-                          statusBarTone={
-                            activeScreen === 'menu' ? 'light' : 'dark'
-                          }
-                          isHighlighted
-                        >
-                          <SwipeableScreenDeck
-                            activeScreen={activeScreen}
-                            onChangeScreen={setActiveScreen}
-                            screens={[
-                              {
-                                id: 'home',
-                                label: 'Home',
-                                node: homeScreenNode,
-                              },
-                              {
-                                id: 'menu',
-                                label: 'Menu',
-                                node: menuScreenNode,
-                              },
-                              {
-                                id: 'post',
-                                label: 'Post',
-                                node: postScreenNode,
-                              },
-                              {
-                                id: 'orders',
-                                label: 'Orders',
-                                node: ordersScreenNode,
-                              },
-                              {
-                                id: 'profile',
-                                label: 'Profile',
-                                node: profileScreenNode,
-                              },
-                            ]}
-                          />
-                        </IPhoneFrame>
-                        <p className="mt-3 text-center text-xs font-medium text-text-secondary">
-                          Tip: Swipe left or right inside the phone frame to
-                          preview all 5 ChopBellyFull screens.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 items-start justify-items-center gap-8 xl:grid-cols-3">
-                        <IPhoneFrame
-                          title="01. Home Feed"
-                          subtitle="Search, categories & food cards"
-                        >
-                          {homeScreenNode}
-                        </IPhoneFrame>
-
-                        <IPhoneFrame
-                          title="02. Post Food"
-                          subtitle="Photo upload, price & description"
-                        >
-                          {postScreenNode}
-                        </IPhoneFrame>
-
-                        <IPhoneFrame
-                          title="03. Orders & Map"
-                          subtitle="Live Paystack & kitchen status"
-                          overlayStatusBar
-                          statusBarTone="dark"
-                        >
-                          {ordersScreenNode}
-                        </IPhoneFrame>
-                      </div>
-                    )}
-                  </div>
-                </main>
-              )}
+              <main className="flex-1">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeScreen}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{
+                      duration: 0.18,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    className="h-full"
+                  >
+                    {renderActiveScreenNode()}
+                  </motion.div>
+                </AnimatePresence>
+              </main>
             </div>
 
             {isDrawerOpen && (
@@ -895,21 +834,14 @@ export default function App() {
                     user={user}
                     location={location}
                     activeScreen={activeScreen}
-                    viewMode={viewMode}
                     activeOrderCount={activeOrderCount}
-                    onSelectScreen={(screen) => {
-                      setActiveScreen(screen);
-                      if (viewMode === 'grid') setViewMode('responsive');
-                    }}
-                    onChangeViewMode={setViewMode}
+                    onSelectScreen={handleNavigateScreen}
                     onFilterLocalFood={() => {
                       setActiveCategory('jollof');
                       setActiveScreen('home');
-                      if (viewMode === 'grid') setViewMode('responsive');
                     }}
                     onOpenLanding={() => setShowLanding(true)}
                     onLogout={handleLogout}
-                    onResetDemo={handleRefreshAll}
                     onClose={() => setIsDrawerOpen(false)}
                     isMobileDrawer
                   />

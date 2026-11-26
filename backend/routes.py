@@ -1445,3 +1445,154 @@ def handle_update_order_status(
         )
 
     return 200, {"ok": True, "status": next_status}
+
+
+def _fetch_custom_request_row(conn, request_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT r.id, r.buyer_id, r.seller_id, r.dish_title, r.description,
+               r.photo_url, r.budget_naira, r.delivery_address, r.status,
+               r.seller_note, r.created_at, r.updated_at,
+               sp.business_name AS kitchen_name, sp.area AS kitchen_area,
+               bu.full_name AS buyer_name, bu.phone AS buyer_phone
+        FROM custom_requests r
+        JOIN seller_profiles sp ON sp.id = r.seller_id
+        JOIN users bu ON bu.id = r.buyer_id
+        WHERE r.id = ?
+        """,
+        (request_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def handle_create_custom_request(
+    headers: dict[str, str],
+    body: dict[str, Any],
+) -> tuple[int, dict[str, Any]]:
+    user = _require_auth_user(headers)
+    uid = user["id"]
+
+    seller_id = str(body.get("seller_id") or "").strip()
+    dish_title = str(body.get("dish_title") or "").strip()
+    description = str(body.get("description") or "").strip()
+    raw_photo = str(body.get("photo") or "").strip()
+    delivery_address = str(body.get("delivery_address") or "").strip()
+    raw_budget = body.get("budget_naira")
+
+    if not seller_id:
+        raise BadRequestError("Choose the particular seller you want to ask.")
+    if seller_id == uid:
+        raise BadRequestError("You cannot send a custom food request to your own kitchen.")
+    if len(dish_title) < 3 or len(dish_title) > 100:
+        raise BadRequestError("Enter what you want to eat (3 to 100 characters).")
+    if len(description) < 5 or len(description) > 800:
+        raise BadRequestError("Describe the food, portion, or ingredients (at least 5 characters).")
+
+    budget_naira: int | None = None
+    if raw_budget is not None and str(raw_budget).strip() != "":
+        try:
+            parsed_budget = int(float(str(raw_budget).replace(",", "").strip()))
+        except ValueError as exc:
+            raise BadRequestError("Enter a valid Naira budget amount.") from exc
+        if parsed_budget < 0 or parsed_budget > 5_000_000:
+            raise BadRequestError("Budget must be between ₦0 and ₦5,000,000.")
+        budget_naira = parsed_budget
+
+    photo_url = save_photo_input(uid, raw_photo) if raw_photo else None
+    request_id = str(uuid.uuid4())
+    now = utc_now_iso()
+
+    with get_db() as conn:
+        seller = conn.execute(
+            "SELECT id FROM seller_profiles WHERE id = ?",
+            (seller_id,),
+        ).fetchone()
+        if not seller:
+            raise NotFoundError("Selected seller kitchen was not found.")
+
+        conn.execute(
+            """
+            INSERT INTO custom_requests (
+                id, buyer_id, seller_id, dish_title, description,
+                photo_url, budget_naira, delivery_address, status,
+                seller_note, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?)
+            """,
+            (
+                request_id,
+                uid,
+                seller_id,
+                dish_title,
+                description,
+                photo_url,
+                budget_naira,
+                delivery_address,
+                now,
+                now,
+            ),
+        )
+        created = _fetch_custom_request_row(conn, request_id)
+
+    return 201, {"request": created}
+
+
+def handle_list_custom_requests(headers: dict[str, str]) -> tuple[int, dict[str, Any]]:
+    user = _require_auth_user(headers)
+    uid = user["id"]
+
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT r.id, r.buyer_id, r.seller_id, r.dish_title, r.description,
+                   r.photo_url, r.budget_naira, r.delivery_address, r.status,
+                   r.seller_note, r.created_at, r.updated_at,
+                   sp.business_name AS kitchen_name, sp.area AS kitchen_area,
+                   bu.full_name AS buyer_name, bu.phone AS buyer_phone
+            FROM custom_requests r
+            JOIN seller_profiles sp ON sp.id = r.seller_id
+            JOIN users bu ON bu.id = r.buyer_id
+            WHERE r.buyer_id = ? OR r.seller_id = ?
+            ORDER BY r.created_at DESC
+            """,
+            (uid, uid),
+        ).fetchall()
+
+    return 200, {"requests": [dict(row) for row in rows]}
+
+
+def handle_update_custom_request(
+    headers: dict[str, str],
+    request_id: str,
+    body: dict[str, Any],
+) -> tuple[int, dict[str, Any]]:
+    user = _require_auth_user(headers)
+    uid = user["id"]
+
+    next_status = str(body.get("status") or "").strip().lower()
+    seller_note = str(body.get("seller_note") or "").strip()[:400]
+    if next_status not in ("accepted", "declined"):
+        raise BadRequestError("Status must be 'accepted' or 'declined'.")
+
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT id, seller_id FROM custom_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if not existing:
+            raise NotFoundError("Custom food request not found.")
+        if existing["seller_id"] != uid:
+            raise ForbiddenError("Only the selected seller can respond to this request.")
+
+        conn.execute(
+            """
+            UPDATE custom_requests
+            SET status = ?, seller_note = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (next_status, seller_note, utc_now_iso(), request_id),
+        )
+        updated = _fetch_custom_request_row(conn, request_id)
+
+    return 200, {"request": updated}
+

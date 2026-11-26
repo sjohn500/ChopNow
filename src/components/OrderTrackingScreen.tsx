@@ -16,6 +16,7 @@ import {
   DbOrderStatus,
   ScreenId,
   TrackingStage,
+  UserRole,
 } from '../types/delivery';
 import { MobileBottomNav } from './MobileBottomNav';
 import { PlateImage } from './PlateImage';
@@ -25,6 +26,7 @@ interface OrderTrackingScreenProps {
   order?: ActiveOrder;
   orders: ActiveOrder[];
   currentUserId: string | null;
+  userRole?: UserRole;
   onAdvanceStatus: (orderId: string, nextStatus: DbOrderStatus) => Promise<void>;
   onRefreshOrders: () => Promise<void>;
   onSelectOrder?: (order: ActiveOrder) => void;
@@ -92,6 +94,7 @@ export function OrderTrackingScreen({
   order,
   orders,
   currentUserId,
+  userRole = 'buyer',
   onAdvanceStatus,
   onRefreshOrders,
   onSelectOrder,
@@ -183,9 +186,11 @@ export function OrderTrackingScreen({
 
         <MobileBottomNav
           activeNav="orders"
+          role={userRole}
           onSelect={(nav) => {
             if (nav === 'home' || nav === 'search') onNavigateScreen('home');
             if (nav === 'post') onNavigateScreen('post');
+            if (nav === 'request') onNavigateScreen('request');
             if (nav === 'orders') onNavigateScreen('orders');
             if (nav === 'profile') onNavigateScreen('profile');
           }}
@@ -639,9 +644,11 @@ export function OrderTrackingScreen({
 
       <MobileBottomNav
         activeNav="orders"
+        role={userRole}
         onSelect={(nav) => {
           if (nav === 'home' || nav === 'search') onNavigateScreen('home');
           if (nav === 'post') onNavigateScreen('post');
+          if (nav === 'request') onNavigateScreen('request');
           if (nav === 'orders') onNavigateScreen('orders');
           if (nav === 'profile') onNavigateScreen('profile');
         }}

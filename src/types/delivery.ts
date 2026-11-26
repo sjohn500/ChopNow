@@ -7,7 +7,7 @@ export type FoodCategoryKey =
   | 'pepper_soup'
   | 'drinks';
 
-export type ScreenId = 'home' | 'menu' | 'post' | 'orders' | 'profile';
+export type ScreenId = 'home' | 'menu' | 'post' | 'request' | 'orders' | 'profile';
 
 export type TrackingStage = 'pending' | 'accepted' | 'delivered';
 
@@ -99,4 +99,23 @@ export interface ActiveOrder {
     rating: number;
     avatarUrl: string;
   };
+}
+
+export interface CustomFoodRequest {
+  id: string;
+  buyer_id: string;
+  seller_id: string;
+  dish_title: string;
+  description: string;
+  photo_url: string | null;
+  budget_naira: number | null;
+  delivery_address: string;
+  status: 'pending' | 'accepted' | 'declined';
+  seller_note: string;
+  created_at: string;
+  updated_at: string;
+  kitchen_name: string;
+  kitchen_area: string;
+  buyer_name: string;
+  buyer_phone: string;
 }

@@ -129,6 +129,27 @@ export function ProfileScreen({
   const [savedNote, setSavedNote] = useState('');
 
   useEffect(() => {
+    setName(user.name);
+    setPhone(user.phone);
+    setEmail(user.email ?? '');
+    setAvatarUrl(user.avatarUrl ?? '');
+    setArea(user.buyerArea);
+    setLandmark(user.buyerLandmark);
+    if (user.role !== 'seller' && section === 'posts') {
+      setSection('orders');
+    }
+  }, [
+    user.name,
+    user.phone,
+    user.email,
+    user.avatarUrl,
+    user.buyerArea,
+    user.buyerLandmark,
+    user.role,
+    section,
+  ]);
+
+  useEffect(() => {
     if (myKitchen) {
       setKitchenName(myKitchen.name);
       setKitchenAddress(myKitchen.address);
@@ -407,11 +428,16 @@ export function ProfileScreen({
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {(
-              [
-                { id: 'posts', label: `My Posts (${myPosts.length})` },
-                { id: 'orders', label: `My Orders (${orders.length})` },
-                { id: 'edit', label: 'Edit Profile' },
-              ] as const
+              user.role === 'seller'
+                ? ([
+                    { id: 'posts', label: `My Posts (${myPosts.length})` },
+                    { id: 'orders', label: `My Orders (${orders.length})` },
+                    { id: 'edit', label: 'Edit Profile' },
+                  ] as const)
+                : ([
+                    { id: 'orders', label: `My Orders (${orders.length})` },
+                    { id: 'edit', label: 'Edit Profile' },
+                  ] as const)
             ).map((tab) => {
               const isSelected = section === tab.id;
               return (
@@ -808,9 +834,11 @@ export function ProfileScreen({
 
       <MobileBottomNav
         activeNav="profile"
+        role={user.role}
         onSelect={(nav) => {
           if (nav === 'home' || nav === 'search') onNavigateScreen('home');
           if (nav === 'post') onNavigateScreen('post');
+          if (nav === 'request') onNavigateScreen('request');
           if (nav === 'orders') onNavigateScreen('orders');
           if (nav === 'profile') onNavigateScreen('profile');
         }}

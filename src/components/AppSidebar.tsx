@@ -1,15 +1,12 @@
 import {
   Camera,
   ClipboardList,
-  Columns3,
   Flame,
   Home,
-  LayoutGrid,
   LogOut,
   MapPin,
+  MessageSquarePlus,
   Pencil,
-  RotateCcw,
-  Smartphone,
   Store,
   User,
   UtensilsCrossed,
@@ -19,20 +16,15 @@ import { AuthUser, ScreenId } from '../types/delivery';
 import { PlateImage } from './PlateImage';
 import { Badge } from './ui';
 
-export type AppViewMode = 'responsive' | 'phone' | 'grid';
-
 interface SidebarContentProps {
   user: AuthUser;
   location: string;
   activeScreen: ScreenId;
-  viewMode: AppViewMode;
   activeOrderCount: number;
   onSelectScreen: (screen: ScreenId) => void;
-  onChangeViewMode: (mode: AppViewMode) => void;
   onFilterLocalFood: () => void;
   onOpenLanding?: () => void;
   onLogout?: () => void;
-  onResetDemo: () => void;
   onClose?: () => void;
   isMobileDrawer?: boolean;
 }
@@ -41,17 +33,16 @@ export function SidebarContent({
   user,
   location,
   activeScreen,
-  viewMode,
   activeOrderCount,
   onSelectScreen,
-  onChangeViewMode,
   onFilterLocalFood,
   onOpenLanding,
   onLogout,
-  onResetDemo,
   onClose,
   isMobileDrawer = false,
 }: SidebarContentProps) {
+  const isSeller = user.role === 'seller';
+
   const navItems: {
     id: ScreenId;
     label: string;
@@ -71,12 +62,19 @@ export function SidebarContent({
       hint: 'Browse dishes & order',
       icon: UtensilsCrossed,
     },
-    {
-      id: 'post',
-      label: 'Post Food',
-      hint: 'Share a plate for sale',
-      icon: Camera,
-    },
+    isSeller
+      ? {
+          id: 'post',
+          label: 'Post Food',
+          hint: 'Share a plate for sale',
+          icon: Camera,
+        }
+      : {
+          id: 'request',
+          label: 'Ask a Kitchen',
+          hint: 'Send a custom dish photo',
+          icon: MessageSquarePlus,
+        },
     {
       id: 'orders',
       label: 'Orders',
@@ -87,7 +85,7 @@ export function SidebarContent({
     {
       id: 'profile',
       label: 'Profile',
-      hint: 'My posts, orders & info',
+      hint: isSeller ? 'My posts, orders & info' : 'My orders & info',
       icon: User,
     },
   ];
@@ -133,7 +131,7 @@ export function SidebarContent({
                     alt={user.name}
                     className="h-full w-full"
                   />
-                ) : user.role === 'seller' ? (
+                ) : isSeller ? (
                   <Store className="h-4 w-4" />
                 ) : (
                   <User className="h-4 w-4" />
@@ -144,7 +142,7 @@ export function SidebarContent({
                   {user.name}
                 </p>
                 <p className="truncate text-xs font-semibold text-text-secondary">
-                  {user.role === 'seller' ? 'Local Seller' : 'Buyer'}
+                  {isSeller ? 'Local Seller' : 'Buyer'}
                 </p>
               </div>
             </div>
@@ -229,92 +227,47 @@ export function SidebarContent({
             <Flame className="h-4 w-4 text-primary" />
             <span>Rice &amp; Jollof Plates</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectScreen('post');
-              onClose?.();
-            }}
-            className="flex min-h-[42px] w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 text-left text-sm font-semibold text-text-primary transition-colors hover:bg-primary-soft/75"
-          >
-            <Store className="h-4 w-4 text-primary" />
-            <span>Post Fresh Food</span>
-          </button>
+          {isSeller ? (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectScreen('post');
+                onClose?.();
+              }}
+              className="flex min-h-[42px] w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 text-left text-sm font-semibold text-text-primary transition-colors hover:bg-primary-soft/75"
+            >
+              <Store className="h-4 w-4 text-primary" />
+              <span>Post Fresh Food</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectScreen('request');
+                onClose?.();
+              }}
+              className="flex min-h-[42px] w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 text-left text-sm font-semibold text-text-primary transition-colors hover:bg-primary-soft/75"
+            >
+              <MessageSquarePlus className="h-4 w-4 text-primary" />
+              <span>Ask a Seller for Special Dish</span>
+            </button>
+          )}
         </div>
       </div>
 
       <div className="space-y-2 border-t border-border-soft pt-4">
-        {!isMobileDrawer && (
-          <div>
-            <p className="mb-1.5 px-1 text-xs font-semibold text-text-secondary">
-              View Mode
-            </p>
-            <div className="grid grid-cols-3 gap-1 rounded-[12px] bg-primary-soft p-1">
-              <button
-                type="button"
-                onClick={() => onChangeViewMode('responsive')}
-                className={`flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[10px] text-xs font-semibold transition-colors ${
-                  viewMode === 'responsive'
-                    ? 'bg-primary text-text-primary shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                <LayoutGrid className="h-3 w-3" />
-                Full
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeViewMode('phone')}
-                className={`flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[10px] text-xs font-semibold transition-colors ${
-                  viewMode === 'phone'
-                    ? 'bg-primary text-text-primary shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                <Smartphone className="h-3 w-3" />
-                Phone
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeViewMode('grid')}
-                className={`flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-[10px] text-xs font-semibold transition-colors ${
-                  viewMode === 'grid'
-                    ? 'bg-primary text-text-primary shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                <Columns3 className="h-3 w-3" />
-                3-Up
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex gap-2">
-          {onOpenLanding && (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenLanding();
-                onClose?.();
-              }}
-              className="flex min-h-[40px] flex-1 cursor-pointer items-center justify-center rounded-full border border-border-soft bg-primary-soft text-xs font-semibold text-text-primary transition-colors hover:bg-primary"
-            >
-              Landing
-            </button>
-          )}
+        {onOpenLanding && (
           <button
             type="button"
             onClick={() => {
-              onResetDemo();
+              onOpenLanding();
               onClose?.();
             }}
-            className="flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-primary-soft text-xs font-semibold text-text-primary transition-colors hover:bg-primary"
+            className="flex min-h-[40px] w-full cursor-pointer items-center justify-center rounded-full border border-border-soft bg-primary-soft text-xs font-semibold text-text-primary transition-colors hover:bg-primary"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            Home Showcase
           </button>
-        </div>
+        )}
 
         {onLogout && (
           <button

@@ -200,6 +200,8 @@ export function HomeDiscoveryScreen({
       searchInputRef.current?.focus();
     } else if (nav === 'post') {
       onNavigateScreen('post');
+    } else if (nav === 'request') {
+      onNavigateScreen('request');
     } else if (nav === 'orders') {
       onNavigateScreen('orders');
     } else if (nav === 'profile') {
@@ -291,10 +293,14 @@ export function HomeDiscoveryScreen({
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => onNavigateScreen('post')}
+                      onClick={() =>
+                        onNavigateScreen(
+                          user.role === 'seller' ? 'post' : 'request'
+                        )
+                      }
                       className="hidden md:inline-flex"
                     >
-                      Post Food
+                      {user.role === 'seller' ? 'Post Food' : 'Ask a Kitchen'}
                     </Button>
                   )}
                 </div>
@@ -385,24 +391,30 @@ export function HomeDiscoveryScreen({
                 title={
                   searchQuery.trim() || activeCategory !== 'all'
                     ? 'No matching plates found'
-                    : 'No food posted yet. Be the first! 🍲'
+                    : 'No food posted yet 🍲'
                 }
                 description={
                   searchQuery.trim() || activeCategory !== 'all'
                     ? 'Try clearing your search or choosing another category chip above.'
-                    : 'Neighborhood sellers have not posted in this zone yet. Share a homemade pot!'
+                    : user.role === 'seller'
+                      ? 'Neighborhood sellers have not posted in this zone yet. Share a homemade pot!'
+                      : 'No posted dishes match right now. You can ask a particular kitchen for what you want!'
                 }
                 actionLabel={
                   searchQuery.trim() || activeCategory !== 'all'
                     ? 'Show All Plates'
-                    : 'Post Food'
+                    : user.role === 'seller'
+                      ? 'Post Food'
+                      : 'Ask a Kitchen'
                 }
                 onAction={() => {
                   if (searchQuery.trim() || activeCategory !== 'all') {
                     onChangeCategory('all');
                     setSearchQuery('');
                   } else {
-                    onNavigateScreen('post');
+                    onNavigateScreen(
+                      user.role === 'seller' ? 'post' : 'request'
+                    );
                   }
                 }}
               />
@@ -523,6 +535,7 @@ export function HomeDiscoveryScreen({
 
       <MobileBottomNav
         activeNav={activeBottomNav}
+        role={user.role}
         onSelect={handleBottomNavSelect}
         orderCount={activeOrderCount}
         className={`absolute right-0 bottom-0 left-0 ${

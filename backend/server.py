@@ -296,6 +296,28 @@ class ChopBellyRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(status_out, payload)
                     return
 
+            # Buyer-to-Seller Custom Dish Requests
+            if method == "GET" and path == "/api/requests":
+                status_out, payload = routes.handle_list_custom_requests(headers)
+                self._send_json(status_out, payload)
+                return
+
+            if method == "POST" and path == "/api/requests":
+                status_out, payload = routes.handle_create_custom_request(
+                    headers, self._read_json_body()
+                )
+                self._send_json(status_out, payload)
+                return
+
+            if method == "PATCH" and path.startswith("/api/requests/"):
+                request_id = path[len("/api/requests/"):]
+                if request_id and "/" not in request_id:
+                    status_out, payload = routes.handle_update_custom_request(
+                        headers, request_id, self._read_json_body()
+                    )
+                    self._send_json(status_out, payload)
+                    return
+
             raise NotFoundError(f"No route matched {method} {path}")
 
         except AppError as exc:

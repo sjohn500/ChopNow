@@ -3,6 +3,7 @@ import {
   Clock,
   Heart,
   MapPin,
+  MessageSquarePlus,
   Minus,
   Navigation,
   Plus,
@@ -28,6 +29,7 @@ interface RestaurantMenuScreenProps {
   onAddItem: (item: MenuItem) => void;
   onDecrementItem: (itemId: string) => void;
   onTrackKitchenLocation: (restaurant: Restaurant) => void;
+  onAskKitchen?: (restaurant: Restaurant) => void;
   onEditProfile: () => void;
   onStartPaystackCheckout: (buyer: {
     name: string;
@@ -50,6 +52,7 @@ export function RestaurantMenuScreen({
   onAddItem,
   onDecrementItem,
   onTrackKitchenLocation,
+  onAskKitchen,
   onEditProfile,
   onStartPaystackCheckout,
   layoutMode = 'frame',
@@ -409,8 +412,8 @@ export function RestaurantMenuScreen({
                 </div>
               )}
 
-              <div className="mt-3.5 flex items-center justify-between gap-2 rounded-[14px] border border-border-soft bg-bg px-3.5 py-2.5">
-                <div className="min-w-0">
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-border-soft bg-bg px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-xs font-semibold text-text-primary">
                     <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
                     <span className="truncate">{restaurant.address}</span>
@@ -419,15 +422,28 @@ export function RestaurantMenuScreen({
                     {distanceKm} km from {buyerLocation}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  variant="soft"
-                  size="sm"
-                  onClick={() => onTrackKitchenLocation(restaurant)}
-                >
-                  <Navigation className="h-3.5 w-3.5 text-primary" />
-                  Orders
-                </Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {onAskKitchen && isRealKitchen && !isOwnKitchen && user.role === 'buyer' && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => onAskKitchen(restaurant)}
+                    >
+                      <MessageSquarePlus className="h-3.5 w-3.5" />
+                      Ask This Kitchen
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="soft"
+                    size="sm"
+                    onClick={() => onTrackKitchenLocation(restaurant)}
+                  >
+                    <Navigation className="h-3.5 w-3.5 text-primary" />
+                    Orders
+                  </Button>
+                </div>
               </div>
             </div>
 

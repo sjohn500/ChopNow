@@ -153,12 +153,29 @@ CREATE TABLE IF NOT EXISTS payout_ledger (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS custom_requests (
+    id TEXT PRIMARY KEY,
+    buyer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seller_id TEXT NOT NULL REFERENCES seller_profiles(id) ON DELETE CASCADE,
+    dish_title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    photo_url TEXT,
+    budget_naira INTEGER CHECK (budget_naira IS NULL OR budget_naira >= 0),
+    delivery_address TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+    seller_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_foods_seller_id ON foods(seller_id);
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_id ON orders(buyer_id);
 CREATE INDEX IF NOT EXISTS idx_orders_seller_id ON orders(seller_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_payout_ledger_seller_id ON payout_ledger(seller_id);
 CREATE INDEX IF NOT EXISTS idx_payout_ledger_order_id ON payout_ledger(order_id);
+CREATE INDEX IF NOT EXISTS idx_custom_requests_buyer_id ON custom_requests(buyer_id);
+CREATE INDEX IF NOT EXISTS idx_custom_requests_seller_id ON custom_requests(seller_id);
 """
 
 

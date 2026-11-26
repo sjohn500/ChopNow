@@ -2,34 +2,34 @@ import {
   Camera,
   ClipboardList,
   Home,
+  MessageSquarePlus,
   Search,
   User,
 } from 'lucide-react';
-import { ScreenId } from '../types/delivery';
+import { ScreenId, UserRole } from '../types/delivery';
 
-export type BottomNavItem = 'home' | 'search' | 'post' | 'orders' | 'profile';
+export type BottomNavItem =
+  | 'home'
+  | 'search'
+  | 'post'
+  | 'request'
+  | 'orders'
+  | 'profile';
 
 interface MobileBottomNavProps {
   activeNav: BottomNavItem;
   onSelect: (item: BottomNavItem) => void;
+  role?: UserRole;
   orderCount?: number;
   className?: string;
 }
 
-const ITEMS: {
-  id: BottomNavItem;
-  label: string;
-  icon: typeof Home;
-}[] = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'search', label: 'Search', icon: Search },
-  { id: 'post', label: 'Post Food', icon: Camera },
-  { id: 'orders', label: 'Orders', icon: ClipboardList },
-  { id: 'profile', label: 'Profile', icon: User },
-];
-
-export function screenToBottomNav(screen: ScreenId, isSearchFocused: boolean): BottomNavItem {
+export function screenToBottomNav(
+  screen: ScreenId,
+  isSearchFocused: boolean
+): BottomNavItem {
   if (screen === 'post') return 'post';
+  if (screen === 'request') return 'request';
   if (screen === 'orders') return 'orders';
   if (screen === 'profile') return 'profile';
   if (isSearchFocused && screen === 'home') return 'search';
@@ -39,16 +39,38 @@ export function screenToBottomNav(screen: ScreenId, isSearchFocused: boolean): B
 export function MobileBottomNav({
   activeNav,
   onSelect,
+  role = 'buyer',
   orderCount = 0,
   className = '',
 }: MobileBottomNavProps) {
+  const middleItem: {
+    id: BottomNavItem;
+    label: string;
+    icon: typeof Home;
+  } =
+    role === 'seller'
+      ? { id: 'post', label: 'Post Food', icon: Camera }
+      : { id: 'request', label: 'Ask Kitchen', icon: MessageSquarePlus };
+
+  const items: {
+    id: BottomNavItem;
+    label: string;
+    icon: typeof Home;
+  }[] = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'search', label: 'Search', icon: Search },
+    middleItem,
+    { id: 'orders', label: 'Orders', icon: ClipboardList },
+    { id: 'profile', label: 'Profile', icon: User },
+  ];
+
   return (
     <nav
       aria-label="Mobile bottom navigation"
       className={`floating-bar-shadow z-30 border-t border-border-soft bg-bg/95 backdrop-blur-md ${className}`}
     >
       <div className="mx-auto grid h-16 max-w-lg grid-cols-5 items-center px-1">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
           const isActive = activeNav === item.id;
           return (

@@ -356,6 +356,81 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(sent["bearer"], "subaccount")
         self.assertNotIn("transaction_charge", sent)
 
+    def test_custom_request_flow(self) -> None:
+        _, seller_res = routes.handle_signup(
+            {
+                "email": "reqseller@test.ng",
+                "password": "password123",
+                "full_name": "Mama Benue",
+                "phone": "08030005555",
+                "buyer_area": "Makurdi, Benue",
+                "kitchen": {
+                    "business_name": "Makurdi Pounded Yam Kitchen",
+                    "area": "Makurdi, Benue",
+                    "address": "12 Gboko Road, Makurdi",
+                    "category": "swallows",
+                },
+            }
+        )
+        seller_id = seller_res["user"]["id"]
+        seller_headers = {"Authorization": f"Bearer {seller_res['token']}"}
+
+        _, buyer_res = routes.handle_signup(
+            {
+                "email": "reqbuyer@test.ng",
+                "password": "password123",
+                "full_name": "Serah Naomi",
+                "phone": "09067509336",
+                "buyer_area": "Makurdi, Benue",
+                "buyer_landmark": "Agadaba Street",
+            }
+        )
+        self.assertEqual(buyer_res["user"]["buyer_area"], "Makurdi, Benue")
+        buyer_headers = {"Authorization": f"Bearer {buyer_res['token']}"}
+
+        # Buyer sends custom food request with picture to the particular seller
+        status, req_res = routes.handle_create_custom_request(
+            buyer_headers,
+            {
+                "seller_id": seller_id,
+                "dish_title": "Pounded Yam & Fresh Catfish Egusi",
+                "description": "Please make two wraps of pounded yam with fresh catfish egusi soup.",
+                "photo": "/assets/aistudio/pexels-tochukwu-ekeh-2149052634-37648018_3ef90570.jpg",
+                "budget_naira": 5500,
+                "delivery_address": "Agadaba Street, Makurdi",
+            },
+        )
+        self.assertEqual(status, 201)
+        req_item = req_res["request"]
+        self.assertEqual(req_item["seller_id"], seller_id)
+        self.assertEqual(req_item["status"], "pending")
+        self.assertEqual(req_item["kitchen_name"], "Makurdi Pounded Yam Kitchen")
+
+        # Buyer cannot approve their own request
+        with self.assertRaises(ForbiddenError):
+            routes.handle_update_custom_request(
+                buyer_headers,
+                req_item["id"],
+                {"status": "accepted", "seller_note": "Self approve"},
+            )
+
+        # Seller sees and accepts the request with a reply note
+        _, seller_list = routes.handle_list_custom_requests(seller_headers)
+        self.assertEqual(len(seller_list["requests"]), 1)
+        self.assertEqual(seller_list["requests"][0]["buyer_name"], "Serah Naomi")
+
+        status, updated_res = routes.handle_update_custom_request(
+            seller_headers,
+            req_item["id"],
+            {
+                "status": "accepted",
+                "seller_note": "I can prepare this in 35 mins for ₦5,500!",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated_res["request"]["status"], "accepted")
+        self.assertIn("35 mins", updated_res["request"]["seller_note"])
+
     def test_error_location_helper(self) -> None:
         try:
             json.loads("{bad json")
